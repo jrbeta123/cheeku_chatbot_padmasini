@@ -4,7 +4,7 @@
     display: flex;
     align-items: center;
     justify-content: center;
-    background: #f3f4f6;
+    background: #f4f8f5;
     padding: 20px;
 }
 
@@ -14,7 +14,8 @@
     background: white;
     padding: 35px;
     border-radius: 14px;
-    box-shadow: 0 8px 30px rgba(0, 0, 0, 0.08);
+    box-shadow: 0 16px 48px rgba(27, 80, 48, 0.12);
+    border: 1px solid #e5eee8;
 }
 
 .admin-icon {
@@ -57,17 +58,27 @@
 
 .admin-login-card input:focus {
     outline: none;
-    border-color: #2563eb;
+    border-color: #16804d;
+    box-shadow: 0 0 0 3px rgba(22, 128, 77, 0.12);
 }
 
 .admin-login-card button {
     padding: 13px;
-    background: #1e40af;
+    background: #16764a;
     color: white;
     border: none;
     border-radius: 7px;
     font-weight: 600;
     cursor: pointer;
+    transition: background 0.18s ease, transform 0.18s ease;
+}
+
+.admin-login-card button:hover:not(:disabled) {
+    background: #105b38;
+}
+
+.admin-login-card button:active:not(:disabled) {
+    transform: translateY(1px);
 }
 
 .admin-login-card button:disabled {

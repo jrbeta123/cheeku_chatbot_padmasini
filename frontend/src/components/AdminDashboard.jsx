@@ -1,123 +1,611 @@
-
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
+import Chatbot from "./Chatbot";
+import { adminRequest, adminRequestBlob } from "./adminApi";
+import "./AdminDashboard.css";
 
-const API = import.meta.env.VITE_API_URL ;
+const SECTIONS = [
+  { id: "overview", label: "Overview", icon: "▦" },
+  { id: "users", label: "Users", icon: "♙" },
+  { id: "subjects", label: "Subjects", icon: "▤" },
+  { id: "materials", label: "Learning materials", icon: "▧" },
+  { id: "admins", label: "Administrators", icon: "♧" },
+  { id: "chatbot", label: "Cheeku Chatbot", icon: "✦" },
+];
+
+const EMPTY_STATS = {
+  total_users: 0,
+  total_subjects: 0,
+  total_materials: 0,
+  total_admins: 0,
+};
+const PAGE_LOADED_AT = Date.now();
+const TODAY_LABEL = new Date().toLocaleDateString(undefined, {
+  weekday: "short",
+  month: "short",
+  day: "numeric",
+});
+
+function getAdminName() {
+  try {
+    return JSON.parse(sessionStorage.getItem("admin_profile") || "{}").username || "Administrator";
+  } catch {
+    return "Administrator";
+  }
+}
+
+function getAdminId() {
+  try {
+    return JSON.parse(sessionStorage.getItem("admin_profile") || "{}").id || "";
+  } catch {
+    return "";
+  }
+}
+
+function formatDate(value) {
+  if (!value) return "Not available";
+  const date = new Date(value);
+  return Number.isNaN(date.getTime())
+    ? "Not available"
+    : date.toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
+}
+
+function ManagementModal({ entity, record, subjects, onClose, onSave }) {
+  const [form, setForm] = useState(() => ({
+    name: record?.name || "",
+    description: record?.description || "",
+    title: record?.title || "",
+    type: record?.type || "video",
+    subject_id: record?.subject_id || subjects[0]?.id || "",
+    chapter: record?.chapter || "",
+    content: record?.content || "",
+    username: record?.username || "",
+    password: "",
+  }));
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+
+  const update = (field) => (event) => {
+    setForm((current) => ({ ...current, [field]: event.target.value }));
+  };
+  const readOnly = entity === "user";
+  const isEdit = Boolean(record);
+  const title = {
+    user: "User details",
+    subject: isEdit ? "Edit subject" : "Add subject",
+    material: isEdit ? "Edit learning material" : "Add learning material",
+    admin: isEdit ? "Edit administrator" : "Add administrator",
+  }[entity];
+
+  const handleSubmit = async (event) => {
+    event.preventDefault();
+    if (readOnly) return;
+    setSaving(true);
+    setError("");
+    try {
+      await onSave(entity, record, form, event.currentTarget);
+    } catch (saveError) {
+      setError(saveError.message || "Unable to save changes");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div className="admin-modal-backdrop" onMouseDown={(event) => {
+      if (event.target === event.currentTarget) onClose();
+    }}>
+      <section className="admin-modal" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+        <header className="admin-modal-header">
+          <div>
+            <span className="admin-eyebrow">{isEdit ? "UPDATE RECORD" : "NEW RECORD"}</span>
+            <h2 id="modal-title">{title}</h2>
+          </div>
+          <button type="button" className="admin-icon-button" onClick={onClose} aria-label="Close dialog">×</button>
+        </header>
+
+        <form onSubmit={handleSubmit} className="admin-form">
+          {entity === "user" && (
+            <div className="admin-detail-list">
+              <div><span>Name</span><strong>{record?.name || "—"}</strong></div>
+              <div><span>Email</span><strong>{record?.email || "—"}</strong></div>
+              <div><span>Registered</span><strong>{formatDate(record?.registration_date)}</strong></div>
+              <div><span>User ID</span><strong>{record?.id}</strong></div>
+            </div>
+          )}
+
+          {entity === "subject" && (
+            <>
+              <label>Subject name
+                <input value={form.name} onChange={update("name")} maxLength={100} required />
+              </label>
+              <label>Description
+                <textarea value={form.description} onChange={update("description")} rows="4" maxLength={2000} />
+              </label>
+            </>
+          )}
+
+          {entity === "material" && (
+            <>
+              <label>Title
+                <input value={form.title} onChange={update("title")} maxLength={200} required />
+              </label>
+              <div className="admin-form-row">
+                <label>Subject
+                  <select value={form.subject_id} onChange={update("subject_id")} required>
+                    {subjects.map((subject) => (
+                      <option key={subject.id} value={subject.id}>{subject.name}</option>
+                    ))}
+                  </select>
+                </label>
+                <label>Chapter
+                  <input value={form.chapter} onChange={update("chapter")} maxLength={150} required />
+                </label>
+              </div>
+              <label>Material type
+                <select value={form.type} onChange={update("type")}>
+                  <option value="video">Video</option>
+                  <option value="pdf">PDF</option>
+                  <option value="image">Image</option>
+                  <option value="text">Text</option>
+                </select>
+              </label>
+              {form.type === "text" ? (
+                <label>Learning content
+                  <textarea value={form.content} onChange={update("content")} rows="6" required />
+                </label>
+              ) : (
+                <label>Upload file {record?.file_name && <span className="admin-field-hint">(Current: {record.file_name})</span>}
+                  <input
+                    name="file"
+                    type="file"
+                    accept={form.type === "video" ? "video/mp4,video/webm,video/quicktime" : form.type === "pdf" ? "application/pdf" : "image/png,image/jpeg,image/gif,image/webp"}
+                    required={!record || !record.file_url || record.type !== form.type}
+                  />
+                </label>
+              )}
+              <label>Description
+                <textarea value={form.description} onChange={update("description")} rows="3" maxLength={2000} />
+              </label>
+            </>
+          )}
+
+          {entity === "admin" && (
+            <>
+              <label>Username
+                <input value={form.username} onChange={update("username")} minLength={3} maxLength={80} autoComplete="off" required />
+              </label>
+              <label>{isEdit ? "New password (leave blank to keep current)" : "Password"}
+                <input
+                  type="password"
+                  value={form.password}
+                  onChange={update("password")}
+                  minLength={8}
+                  autoComplete="new-password"
+                  required={!isEdit}
+                />
+              </label>
+              <p className="admin-form-note">Passwords are stored as secure hashes and are never shown in the dashboard.</p>
+            </>
+          )}
+
+          {error && <div className="admin-alert admin-alert-error" role="alert">{error}</div>}
+          <footer className="admin-modal-actions">
+            <button type="button" className="admin-button admin-button-quiet" onClick={onClose}>Close</button>
+            {!readOnly && (
+              <button type="submit" className="admin-button admin-button-primary" disabled={saving}>
+                {saving ? "Saving…" : isEdit ? "Save changes" : "Create"}
+              </button>
+            )}
+          </footer>
+        </form>
+      </section>
+    </div>
+  );
+}
+
+function MaterialPreview({ preview, onClose }) {
+  if (!preview) return null;
+  const { item, url, loading, error } = preview;
+
+  return (
+    <div className="admin-modal-backdrop" onMouseDown={(event) => {
+      if (event.target === event.currentTarget) onClose();
+    }}>
+      <section className="admin-modal admin-preview-modal" role="dialog" aria-modal="true" aria-labelledby="preview-title">
+        <header className="admin-modal-header">
+          <div>
+            <span className="admin-eyebrow">{item.subject_name} · {item.chapter}</span>
+            <h2 id="preview-title">{item.title}</h2>
+          </div>
+          <button type="button" className="admin-icon-button" onClick={onClose} aria-label="Close preview">×</button>
+        </header>
+        <div className="admin-preview-content">
+          {loading && <p className="admin-muted">Loading material…</p>}
+          {error && <p className="admin-alert admin-alert-error">{error}</p>}
+          {!loading && !error && item.type === "text" && <p className="admin-material-text">{item.content}</p>}
+          {!loading && !error && url && item.type === "image" && <img src={url} alt={item.title} />}
+          {!loading && !error && url && item.type === "video" && <video src={url} controls />}
+          {!loading && !error && url && item.type === "pdf" && <iframe src={url} title={item.title} />}
+        </div>
+      </section>
+    </div>
+  );
+}
 
 function AdminDashboard() {
-    const navigate = useNavigate();
+  const navigate = useNavigate();
+  const [admin] = useState(getAdminName);
+  const [section, setSection] = useState("overview");
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const [stats, setStats] = useState(EMPTY_STATS);
+  const [activity, setActivity] = useState([]);
+  const [users, setUsers] = useState([]);
+  const [subjects, setSubjects] = useState([]);
+  const [materials, setMaterials] = useState([]);
+  const [admins, setAdmins] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [search, setSearch] = useState("");
+  const [userDateFilter, setUserDateFilter] = useState("all");
+  const [subjectFilter, setSubjectFilter] = useState("all");
+  const [modal, setModal] = useState(null);
+  const [preview, setPreview] = useState(null);
 
-    const [admin, setAdmin] = useState("");
-    const [stats, setStats] = useState({
-        total_users: 0,
-        active_users: 0
-    });
+  const loadDashboard = useCallback(async () => {
+    const data = await adminRequest("/dashboard");
+    setStats({ ...EMPTY_STATS, ...data.statistics });
+    setActivity(data.recent_activity || []);
+  }, []);
 
-    useEffect(() => {
-        fetch(`${API}/api/admin/dashboard`, {
-            credentials: "include"
-        })
-        .then(async (response) => {
-            if (!response.ok) {
-                throw new Error("Unable to load dashboard");
-            }
+  const loadSection = useCallback(async (target) => {
+    const path = {
+      users: "/users",
+      subjects: "/subjects",
+      materials: "/materials",
+      admins: "/admins",
+    }[target];
+    if (!path) return;
+    if (target === "materials") {
+      const [data, subjectData] = await Promise.all([
+        adminRequest(path),
+        adminRequest("/subjects"),
+      ]);
+      setMaterials(data);
+      setSubjects(subjectData);
+      return;
+    }
+    const data = await adminRequest(path);
+    if (target === "users") setUsers(data);
+    if (target === "subjects") setSubjects(data);
+    if (target === "materials") setMaterials(data);
+    if (target === "admins") setAdmins(data);
+  }, []);
 
-            return response.json();
-        })
-        .then((data) => {
-            setAdmin(data.username);
-            setStats(data.statistics);
-        })
-        .catch(() => {
-            navigate("/admin/login", { replace: true });
-        });
-    }, [navigate]);
+  const refresh = useCallback(async () => {
+    setLoading(true);
+    setError("");
+    try {
+      await loadDashboard();
+      await loadSection(section);
+      setError("");
+    } catch (loadError) {
+      setError(loadError.message || "Unable to refresh dashboard data");
+    } finally {
+      setLoading(false);
+    }
+  }, [loadDashboard, loadSection, section]);
 
-    const handleLogout = async () => {
-        try {
-            const csrfResponse = await fetch(
-                `${API}/api/admin/csrf`,
-                { credentials: "include" }
-            );
+  useEffect(() => {
+    let active = true;
+    adminRequest("/dashboard")
+      .then((data) => {
+        if (!active) return;
+        setStats({ ...EMPTY_STATS, ...data.statistics });
+        setActivity(data.recent_activity || []);
+      })
+      .catch((loadError) => {
+        if (active) setError(loadError.message || "Unable to load dashboard data");
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
 
-            const csrfData = await csrfResponse.json();
-
-            const response = await fetch(
-                `${API}/api/admin/logout`,
-                {
-                    method: "POST",
-                    credentials: "include",
-                    headers: {
-                        "X-CSRF-Token": csrfData.csrf_token
-                    }
-                }
-            );
-
-            if (!response.ok) {
-                throw new Error("Logout failed");
-            }
-
-            navigate("/admin/login", { replace: true });
-
-        } catch (error) {
-            alert(error.message);
-        }
+    return () => {
+      active = false;
     };
+  }, []);
 
-    return (
-        <div style={{
-            minHeight: "100vh",
-            background: "#f3f4f6",
-            padding: "30px"
-        }}>
+  useEffect(() => () => {
+    if (preview?.url) URL.revokeObjectURL(preview.url);
+  }, [preview?.url]);
 
-            <header style={{
-                display: "flex",
-                justifyContent: "space-between",
-                alignItems: "center",
-                marginBottom: "35px"
-            }}>
-                <div>
-                    <h1>Admin Dashboard</h1>
-                    <p>Welcome, {admin}</p>
-                </div>
+  const visibleUsers = useMemo(() => {
+    const query = search.trim().toLowerCase();
+    const earliest = userDateFilter === "all" ? 0 : PAGE_LOADED_AT - Number(userDateFilter) * 86400000;
+    return users.filter((user) => {
+      const matchesSearch = !query || [user.name, user.email].some((value) => value?.toLowerCase().includes(query));
+      const registeredAt = new Date(user.registration_date).getTime();
+      return matchesSearch && (userDateFilter === "all" || (Number.isFinite(registeredAt) && registeredAt >= earliest));
+    });
+  }, [search, userDateFilter, users]);
 
-                <button onClick={handleLogout}>
-                    Logout
-                </button>
-            </header>
+  const visibleSubjects = useMemo(() => {
+    const query = search.trim().toLowerCase();
+    return subjects.filter((subject) => !query || [subject.name, subject.description].some((value) => value?.toLowerCase().includes(query)));
+  }, [search, subjects]);
 
-            <div style={{
-                display: "grid",
-                gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))",
-                gap: "20px"
-            }}>
+  const visibleMaterials = useMemo(() => {
+    const query = search.trim().toLowerCase();
+    return materials.filter((material) => (
+      (subjectFilter === "all" || material.subject_id === subjectFilter)
+      && (!query || [material.title, material.subject_name, material.chapter, material.type].some((value) => value?.toLowerCase().includes(query)))
+    ));
+  }, [materials, search, subjectFilter]);
 
-                <div className="admin-stat-card">
-                    <h3>Total Users</h3>
-                    <h1>{stats.total_users}</h1>
-                </div>
+  const visibleAdmins = useMemo(() => {
+    const query = search.trim().toLowerCase();
+    return admins.filter((item) => !query || item.username.toLowerCase().includes(query));
+  }, [admins, search]);
 
-                <div className="admin-stat-card">
-                    <h3>Active Users</h3>
-                    <h1>{stats.active_users}</h1>
-                </div>
+  const selectSection = async (nextSection) => {
+    setSection(nextSection);
+    setSearch("");
+    setMobileNavOpen(false);
+    if (["users", "subjects", "materials", "admins"].includes(nextSection)) {
+      setLoading(true);
+      setError("");
+      try {
+        await loadSection(nextSection);
+      } catch (loadError) {
+        setError(loadError.message || "Unable to load this section");
+      } finally {
+        setLoading(false);
+      }
+    }
+  };
 
-            </div>
+  const handleLogout = async () => {
+    try {
+      await adminRequest("/logout", { method: "POST" });
+    } catch (logoutError) {
+      setError(logoutError.message || "Unable to contact the server during logout");
+    } finally {
+      sessionStorage.removeItem("admin_token");
+      sessionStorage.removeItem("admin_profile");
+      navigate("/admin/login", { replace: true });
+    }
+  };
 
-            <section style={{
-                marginTop: "35px",
-                background: "white",
-                padding: "25px",
-                borderRadius: "12px"
-            }}>
-                <h2>Administration</h2>
-                <p>Admin authentication is active.</p>
-                <p>More management modules can be added here.</p>
-            </section>
+  const handleSave = async (entity, record, form, formElement) => {
+    const route = {
+      subject: "subjects",
+      material: "materials",
+      admin: "admins",
+    }[entity];
+    const path = `/${route}${record ? `/${record.id}` : ""}`;
+    const method = record ? "PATCH" : "POST";
+    let body;
+    if (entity === "material") {
+      body = new FormData();
+      ["title", "type", "subject_id", "chapter", "description", "content"].forEach((field) => {
+        body.append(field, form[field] || "");
+      });
+      const file = formElement.elements.file?.files?.[0];
+      if (file) body.append("file", file);
+    } else {
+      const payload = entity === "subject"
+        ? { name: form.name, description: form.description }
+        : { username: form.username, ...(form.password ? { password: form.password } : {}) };
+      body = JSON.stringify(payload);
+    }
+    await adminRequest(path, { method, body });
+    setModal(null);
+    await refresh();
+  };
 
+  const handleDelete = async (entity, record) => {
+    const labels = { user: "user", subject: "subject", material: "learning material", admin: "administrator" };
+    if (!window.confirm(`Delete ${labels[entity]} "${record.name || record.title || record.username}"? This cannot be undone.`)) return;
+    const route = { user: "users", subject: "subjects", material: "materials", admin: "admins" }[entity];
+    setError("");
+    try {
+      await adminRequest(`/${route}/${record.id}`, { method: "DELETE" });
+      await refresh();
+    } catch (deleteError) {
+      setError(deleteError.message || `Unable to delete ${labels[entity]}`);
+    }
+  };
+
+  const handleViewMaterial = async (item) => {
+    setPreview({ item, url: null, loading: Boolean(item.file_url), error: "" });
+    if (!item.file_url) return;
+    try {
+      const blob = await adminRequestBlob(item.file_url.replace("/api/admin", ""));
+      setPreview((current) => current?.item.id === item.id
+        ? { ...current, url: URL.createObjectURL(blob), loading: false }
+        : current);
+    } catch (viewError) {
+      setPreview((current) => current?.item.id === item.id
+        ? { ...current, loading: false, error: viewError.message || "Unable to load this file" }
+        : current);
+    }
+  };
+
+  const openNewRecord = (entity) => setModal({ entity, record: null });
+  const openEditRecord = (entity, record) => setModal({ entity, record });
+
+  const sectionName = SECTIONS.find((item) => item.id === section)?.label || "Overview";
+  return (
+    <div className="admin-dashboard-shell">
+      {mobileNavOpen && <button className="admin-nav-scrim" onClick={() => setMobileNavOpen(false)} aria-label="Close navigation" />}
+      <aside className={`admin-sidebar ${mobileNavOpen ? "is-open" : ""}`}>
+        <div className="admin-brand">
+          <span className="admin-brand-mark">C</span>
+          <span><strong>Cheeku</strong><small>ADMIN CONSOLE</small></span>
         </div>
-    );
+        <div className="admin-nav-caption">WORKSPACE</div>
+        <nav className="admin-nav" aria-label="Admin dashboard sections">
+          {SECTIONS.map((item) => (
+            <button
+              type="button"
+              key={item.id}
+              className={`admin-nav-item ${section === item.id ? "is-active" : ""}`}
+              onClick={() => selectSection(item.id)}
+            >
+              <span className="admin-nav-icon" aria-hidden="true">{item.icon}</span>
+              <span>{item.label}</span>
+              {section === item.id && <span className="admin-nav-indicator" />}
+            </button>
+          ))}
+        </nav>
+        <div className="admin-sidebar-footer">
+          <div className="admin-user-avatar">{admin.slice(0, 1).toUpperCase()}</div>
+          <div className="admin-user-summary"><strong>{admin}</strong><span>Administrator</span></div>
+          <button type="button" className="admin-logout-icon" onClick={handleLogout} aria-label="Log out" title="Log out">↗</button>
+        </div>
+      </aside>
+
+      <main className="admin-main">
+        <header className="admin-topbar">
+          <button type="button" className="admin-menu-toggle" onClick={() => setMobileNavOpen(true)} aria-label="Open navigation">☰</button>
+          <div className="admin-breadcrumb">Workspace <span>/</span> <strong>{sectionName}</strong></div>
+          <div className="admin-topbar-actions">
+            <span className="admin-today">{TODAY_LABEL}</span>
+            <button type="button" className="admin-button admin-button-quiet admin-refresh" onClick={refresh} disabled={loading}>
+              <span aria-hidden="true">↻</span> Refresh
+            </button>
+            <button type="button" className="admin-button admin-button-quiet admin-mobile-logout" onClick={handleLogout}>Log out</button>
+          </div>
+        </header>
+
+        <div className="admin-content">
+          {error && (
+            <div className="admin-alert admin-alert-error" role="alert">
+              {error}
+              <button type="button" onClick={() => setError("")} aria-label="Dismiss error">×</button>
+            </div>
+          )}
+
+          {section === "overview" && (
+            <>
+              <div className="admin-page-heading">
+                <div><span className="admin-eyebrow">OVERVIEW</span><h1>Good to see you, {admin}</h1><p>Here’s what’s happening across your learning platform.</p></div>
+              </div>
+              <section className="admin-stat-grid" aria-label="Dashboard statistics">
+                {[
+                  { label: "Registered users", value: stats.total_users, icon: "♙", tone: "mint" },
+                  { label: "Subjects", value: stats.total_subjects, icon: "▤", tone: "blue" },
+                  { label: "Learning materials", value: stats.total_materials, icon: "▧", tone: "amber" },
+                  { label: "Administrators", value: stats.total_admins, icon: "♧", tone: "purple" },
+                ].map((stat) => (
+                  <article className="admin-stat-card" key={stat.label}>
+                    <div className={`admin-stat-icon ${stat.tone}`}>{stat.icon}</div>
+                    <span>{stat.label}</span>
+                    <strong>{stat.value.toLocaleString()}</strong>
+                    <small>Across the platform</small>
+                  </article>
+                ))}
+              </section>
+              <section className="admin-panel admin-activity-panel">
+                <div className="admin-panel-heading">
+                  <div><span className="admin-eyebrow">LATEST UPDATES</span><h2>Recent activity</h2></div>
+                  <button type="button" className="admin-text-button" onClick={refresh}>Refresh activity <span aria-hidden="true">→</span></button>
+                </div>
+                {loading ? <p className="admin-empty">Loading activity…</p> : activity.length === 0 ? (
+                  <p className="admin-empty">Activity will appear here as users and learning content are added.</p>
+                ) : (
+                  <ul className="admin-activity-list">
+                    {activity.map((item, index) => (
+                      <li key={`${item.type}-${item.created_at}-${index}`}>
+                        <span className={`admin-activity-dot ${item.type || "user"}`} />
+                        <span className="admin-activity-description">{item.description}</span>
+                        <time>{formatDate(item.created_at)}</time>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </section>
+            </>
+          )}
+
+          {section === "chatbot" && (
+            <div className="admin-chatbot-page">
+              <div className="admin-page-heading"><div><span className="admin-eyebrow">CHEEKU ASSISTANT</span><h1>Chatbot</h1><p>Open Cheeku to try the existing assistant experience.</p></div></div>
+              <div className="admin-chatbot-card"><span className="admin-chatbot-mark">✦</span><h2>Meet Cheeku</h2><p>Your Padmasini learning assistant is ready.</p><Chatbot /></div>
+            </div>
+          )}
+
+          {section === "users" && (
+            <section className="admin-management">
+              <div className="admin-page-heading"><div><span className="admin-eyebrow">ACCOUNTS</span><h1>User management</h1><p>Review and manage registered learner accounts.</p></div></div>
+              <div className="admin-panel">
+                <div className="admin-table-toolbar">
+                  <div><h2>All users <span className="admin-count">{visibleUsers.length}</span></h2><p>Names and registration details from MongoDB.</p></div>
+                  <div className="admin-table-filters">
+                    <input className="admin-search" type="search" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search name or email" aria-label="Search users" />
+                    <select value={userDateFilter} onChange={(event) => setUserDateFilter(event.target.value)} aria-label="Filter users by registration date">
+                      <option value="all">Any date</option><option value="7">Last 7 days</option><option value="30">Last 30 days</option><option value="365">Last year</option>
+                    </select>
+                  </div>
+                </div>
+                <div className="admin-table-wrap">
+                  <table className="admin-table"><thead><tr><th>Name</th><th>Email</th><th>Registered</th><th>Actions</th></tr></thead>
+                    <tbody>{visibleUsers.map((user) => (
+                      <tr key={user.id}><td><strong className="admin-table-primary">{user.name || "—"}</strong></td><td>{user.email || "—"}</td><td>{formatDate(user.registration_date)}</td>
+                        <td><div className="admin-row-actions"><button type="button" className="admin-action-button" onClick={() => setModal({ entity: "user", record: user })}>View</button><button type="button" className="admin-action-button is-danger" onClick={() => handleDelete("user", user)}>Delete</button></div></td>
+                      </tr>
+                    ))}</tbody>
+                  </table>
+                  {!loading && visibleUsers.length === 0 && <p className="admin-empty">No users match your search.</p>}
+                  {loading && <p className="admin-empty">Loading users…</p>}
+                </div>
+              </div>
+            </section>
+          )}
+
+          {section === "subjects" && (
+            <section className="admin-management">
+              <div className="admin-page-heading admin-heading-with-action"><div><span className="admin-eyebrow">CURRICULUM</span><h1>Subject management</h1><p>Organise learning materials under a subject.</p></div><button type="button" className="admin-button admin-button-primary" onClick={() => openNewRecord("subject")}>＋ Add subject</button></div>
+              <div className="admin-panel">
+                <div className="admin-table-toolbar"><div><h2>All subjects <span className="admin-count">{visibleSubjects.length}</span></h2></div><input className="admin-search" type="search" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search subjects" aria-label="Search subjects" /></div>
+                <div className="admin-table-wrap"><table className="admin-table"><thead><tr><th>Subject</th><th>Description</th><th>Materials</th><th>Added</th><th>Actions</th></tr></thead>
+                  <tbody>{visibleSubjects.map((subject) => <tr key={subject.id}><td><strong className="admin-table-primary">{subject.name}</strong></td><td className="admin-cell-description">{subject.description || "—"}</td><td>{subject.material_count}</td><td>{formatDate(subject.created_at)}</td><td><div className="admin-row-actions"><button type="button" className="admin-action-button" onClick={() => openEditRecord("subject", subject)}>Edit</button><button type="button" className="admin-action-button is-danger" onClick={() => handleDelete("subject", subject)}>Delete</button></div></td></tr>)}</tbody>
+                </table>{!loading && visibleSubjects.length === 0 && <p className="admin-empty">No subjects found.</p>}{loading && <p className="admin-empty">Loading subjects…</p>}</div>
+              </div>
+            </section>
+          )}
+
+          {section === "materials" && (
+            <section className="admin-management">
+              <div className="admin-page-heading admin-heading-with-action"><div><span className="admin-eyebrow">LEARNING LIBRARY</span><h1>Learning materials</h1><p>Manage videos, PDFs, images and text by subject and chapter.</p></div><button type="button" className="admin-button admin-button-primary" onClick={() => openNewRecord("material")}>＋ Add material</button></div>
+              <div className="admin-panel">
+                <div className="admin-table-toolbar"><div><h2>All materials <span className="admin-count">{visibleMaterials.length}</span></h2></div><div className="admin-table-filters"><input className="admin-search" type="search" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search title or chapter" aria-label="Search learning materials" /><select value={subjectFilter} onChange={(event) => setSubjectFilter(event.target.value)} aria-label="Filter by subject"><option value="all">All subjects</option>{subjects.map((subject) => <option value={subject.id} key={subject.id}>{subject.name}</option>)}</select></div></div>
+                <div className="admin-table-wrap"><table className="admin-table"><thead><tr><th>Title</th><th>Subject / chapter</th><th>Type</th><th>Added</th><th>Actions</th></tr></thead>
+                  <tbody>{visibleMaterials.map((item) => <tr key={item.id}><td><strong className="admin-table-primary">{item.title}</strong></td><td>{item.subject_name}<span className="admin-table-subtext">{item.chapter}</span></td><td><span className={`admin-type-badge ${item.type}`}>{item.type}</span></td><td>{formatDate(item.created_at)}</td><td><div className="admin-row-actions"><button type="button" className="admin-action-button" onClick={() => handleViewMaterial(item)}>View</button><button type="button" className="admin-action-button" onClick={() => openEditRecord("material", item)}>Edit</button><button type="button" className="admin-action-button is-danger" onClick={() => handleDelete("material", item)}>Delete</button></div></td></tr>)}</tbody>
+                </table>{!loading && visibleMaterials.length === 0 && <p className="admin-empty">No learning materials found.</p>}{loading && <p className="admin-empty">Loading learning materials…</p>}</div>
+              </div>
+            </section>
+          )}
+
+          {section === "admins" && (
+            <section className="admin-management">
+              <div className="admin-page-heading admin-heading-with-action"><div><span className="admin-eyebrow">ACCESS CONTROL</span><h1>Administrators</h1><p>Only authenticated administrators can manage these accounts.</p></div><button type="button" className="admin-button admin-button-primary" onClick={() => openNewRecord("admin")}>＋ Add administrator</button></div>
+              <div className="admin-panel">
+                <div className="admin-table-toolbar"><div><h2>Active administrators <span className="admin-count">{visibleAdmins.length}</span></h2></div><input className="admin-search" type="search" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search administrators" aria-label="Search administrators" /></div>
+                <div className="admin-table-wrap"><table className="admin-table"><thead><tr><th>Administrator</th><th>Role</th><th>Added</th><th>Actions</th></tr></thead>
+                  <tbody>{visibleAdmins.map((item) => <tr key={item.id}><td><strong className="admin-table-primary">{item.username}</strong>{item.id === getAdminId() && <span className="admin-you-label">You</span>}</td><td><span className="admin-type-badge admin-role-badge">{item.role}</span></td><td>{formatDate(item.created_at)}</td><td><div className="admin-row-actions"><button type="button" className="admin-action-button" onClick={() => openEditRecord("admin", item)}>Edit</button><button type="button" className="admin-action-button is-danger" onClick={() => handleDelete("admin", item)}>Delete</button></div></td></tr>)}</tbody>
+                </table>{!loading && visibleAdmins.length === 0 && <p className="admin-empty">No administrators found.</p>}{loading && <p className="admin-empty">Loading administrators…</p>}</div>
+              </div>
+            </section>
+          )}
+        </div>
+      </main>
+
+      {modal && <ManagementModal key={`${modal.entity}-${modal.record?.id || "new"}`} entity={modal.entity} record={modal.record} subjects={subjects} onClose={() => setModal(null)} onSave={handleSave} />}
+      <MaterialPreview preview={preview} onClose={() => setPreview(null)} />
+    </div>
+  );
 }
 
 export default AdminDashboard;

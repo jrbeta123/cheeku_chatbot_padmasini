@@ -1,9 +1,8 @@
 
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
+import { adminRequest } from "./adminApi";
 import "./AdminLogin.css";
-
-const API = import.meta.env.VITE_API_URL ;
 
 function AdminLogin() {
     const navigate = useNavigate();
@@ -20,43 +19,16 @@ function AdminLogin() {
         setLoading(true);
 
         try {
-            // Obtain CSRF token first
-            const csrfResponse = await fetch(
-                `${API}/api/admin/csrf`,
-                { credentials: "include" }
-            );
-
-            if (!csrfResponse.ok) {
-                throw new Error("Unable to initialize secure login");
+            const data = await adminRequest("/login", {
+                method: "POST",
+                body: JSON.stringify({ username, password }),
+            });
+            if (!data.token) {
+                throw new Error("Admin login did not return an access token");
             }
 
-            const csrfData = await csrfResponse.json();
-
-            // Authenticate admin
-            const response = await fetch(
-                `${API}/api/admin/login`,
-                {
-                    method: "POST",
-                    credentials: "include",
-                    headers: {
-                        "Content-Type": "application/json",
-                        "X-CSRF-Token": csrfData.csrf_token
-                    },
-                    body: JSON.stringify({
-                        username,
-                        password
-                    })
-                }
-            );
-
-            const data = await response.json();
-
-            if (!response.ok) {
-                throw new Error(
-                    data.message || "Invalid admin credentials"
-                );
-            }
-
+            sessionStorage.setItem("admin_token", data.token);
+            sessionStorage.setItem("admin_profile", JSON.stringify(data.admin));
             navigate("/admin/dashboard", {
                 replace: true
             });

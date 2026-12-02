@@ -1,25 +1,20 @@
 
 import { useEffect, useState } from "react";
 import { Navigate, Outlet } from "react-router-dom";
-
-const API = import.meta.env.VITE_API_URL ;
+import { adminRequest } from "./adminApi";
 
 function ProtectedAdminRoute() {
-    const [status, setStatus] = useState("checking");
+    const hasToken = Boolean(sessionStorage.getItem("admin_token"));
+    const [status, setStatus] = useState(
+        hasToken ? "checking" : "unauthorized"
+    );
 
     useEffect(() => {
         let active = true;
 
-        fetch(`${API}/api/admin/me`, {
-            credentials: "include"
-        })
-        .then(async (response) => {
-            if (!response.ok) {
-                throw new Error("Unauthorized");
-            }
+        if (!hasToken) return undefined;
 
-            return response.json();
-        })
+        adminRequest("/me")
         .then((data) => {
             if (active) {
                 setStatus(
@@ -32,6 +27,8 @@ function ProtectedAdminRoute() {
         })
         .catch(() => {
             if (active) {
+                sessionStorage.removeItem("admin_token");
+                sessionStorage.removeItem("admin_profile");
                 setStatus("unauthorized");
             }
         });
@@ -39,7 +36,7 @@ function ProtectedAdminRoute() {
         return () => {
             active = false;
         };
-    }, []);
+    }, [hasToken]);
 
     if (status === "checking") {
         return <div>Verifying administrator access...</div>;
