@@ -1,4 +1,3 @@
-
 import React, { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import "./Login.css";
@@ -228,6 +227,13 @@ function Login() {
                                 setPage("register");
                             }}>
                                 {" "}Register Here
+                            </span>
+                        </p>
+
+                        <p>
+                            Administrator?
+                            <span onClick={() => navigate("/admin/login")}>
+                                {" "}Admin Login
                             </span>
                         </p>
 
