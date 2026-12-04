@@ -9,7 +9,12 @@ from dotenv import load_dotenv
 from flask import Flask, request, jsonify
 from flask_cors import CORS
 from pymongo import MongoClient
-from werkzeug.security import generate_password_hash, check_password_hash
+from werkzeug.security import (
+    check_password_hash,
+    generate_password_hash,
+)
+
+from admin_routes import create_admin_blueprint
 
 load_dotenv()
 
@@ -28,7 +33,7 @@ CORS(
             "origins": [FRONTEND_URL]
         }
     },
-    methods=["GET", "POST", "OPTIONS"],
+    methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
     allow_headers=["Content-Type", "Authorization"],
 )
 
@@ -51,6 +56,56 @@ db = mongo_client["chatbot_db"]
 users = db["users"]
 chat_collection = db["chat_history"]
 reset_tokens = db["password_reset_tokens"]
+admins = db["admins"]
+subjects = db["subjects"]
+learning_materials = db["learning_materials"]
+
+app.config["MAX_CONTENT_LENGTH"] = 100 * 1024 * 1024
+
+for subject_name in ("Physics", "Chemistry", "Mathematics", "Biology"):
+    subjects.update_one(
+        {"name": subject_name},
+        {
+            "$setOnInsert": {
+                "name": subject_name,
+                "description": "",
+                "created_at": datetime.now(timezone.utc),
+            }
+        },
+        upsert=True,
+    )
+
+bootstrap_username = os.getenv("ADMIN_USERNAME", "").strip()
+bootstrap_password = os.getenv("ADMIN_PASSWORD", "")
+if bootstrap_username and bootstrap_password and admins.count_documents({}) == 0:
+    admins.insert_one({
+        "username": bootstrap_username,
+        "password_hash": generate_password_hash(
+            bootstrap_password,
+            method="scrypt",
+        ),
+        "role": "ADMIN",
+        "is_active": True,
+        "created_at": datetime.now(timezone.utc),
+    })
+
+app.register_blueprint(create_admin_blueprint(
+    admins=admins,
+    jwt_secret=JWT_SECRET,
+    users=users,
+    subjects=subjects,
+    materials=learning_materials,
+    chats=chat_collection,
+    upload_directory=os.getenv(
+        "ADMIN_UPLOAD_DIR",
+        os.path.join(os.path.dirname(__file__), "uploads"),
+    ),
+))
+
+
+@app.errorhandler(413)
+def request_entity_too_large(error):
+    return jsonify({"message": "Uploaded file exceeds the 100 MB limit"}), 413
 
 # --------------------------------------------------
 # JWT TOKEN
@@ -133,7 +188,8 @@ def register():
     users.insert_one({
         "login_id": login_id,
         "email": email,
-        "password": generate_password_hash(password)
+        "password": generate_password_hash(password),
+        "created_at": datetime.now(timezone.utc),
     })
 
     return jsonify({
