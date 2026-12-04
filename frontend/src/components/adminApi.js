@@ -1,5 +1,5 @@
 const API_BASE = (import.meta.env.VITE_API_URL || "").replace(/\/+$/, "");
-const ADMIN_API = `${API_BASE}/api/admin`;
+const ADMIN_API = `${API_BASE}/admin`;
 
 async function request(path, options = {}, responseType = "json") {
   const headers = new Headers(options.headers || {});
