@@ -230,13 +230,6 @@ function Login() {
                             </span>
                         </p>
 
-                        <p>
-                            Administrator?
-                            <span onClick={() => navigate("/admin/login")}>
-                                {" "}Admin Login
-                            </span>
-                        </p>
-
                     </form>
                 )}
 
