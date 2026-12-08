@@ -60,6 +60,7 @@ function ManagementModal({ entity, record, subjects, onClose, onSave }) {
     chapter: record?.chapter || "",
     content: record?.content || "",
     username: record?.username || "",
+    old_password: "",
     password: "",
   }));
   const [saving, setSaving] = useState(false);
@@ -70,6 +71,7 @@ function ManagementModal({ entity, record, subjects, onClose, onSave }) {
   };
   const readOnly = entity === "user";
   const isEdit = Boolean(record);
+  const isEditingSelf = entity === "admin" && isEdit && record.id === getAdminId();
   const title = {
     user: "User details",
     subject: isEdit ? "Edit subject" : "Add subject",
@@ -175,6 +177,18 @@ function ManagementModal({ entity, record, subjects, onClose, onSave }) {
               <label>Username
                 <input value={form.username} onChange={update("username")} minLength={3} maxLength={80} autoComplete="off" required />
               </label>
+              {isEditingSelf && (
+                <label>Old password (required to set a new password)
+                  <input
+                    type="password"
+                    value={form.old_password}
+                    onChange={update("old_password")}
+                    autoComplete="current-password"
+                    placeholder="Enter your current password"
+                    required={Boolean(form.password)}
+                  />
+                </label>
+              )}
               <label>{isEdit ? "New password (leave blank to keep current)" : "Password"}
                 <input
                   type="password"
@@ -235,7 +249,7 @@ function MaterialPreview({ preview, onClose }) {
 
 function AdminDashboard() {
   const navigate = useNavigate();
-  const [admin] = useState(getAdminName);
+  const [admin, setAdmin] = useState(getAdminName);
   const [section, setSection] = useState("overview");
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [stats, setStats] = useState(EMPTY_STATS);
@@ -393,13 +407,27 @@ function AdminDashboard() {
       });
       const file = formElement.elements.file?.files?.[0];
       if (file) body.append("file", file);
+    } else if (entity === "subject") {
+      body = JSON.stringify({ name: form.name, description: form.description });
     } else {
-      const payload = entity === "subject"
-        ? { name: form.name, description: form.description }
-        : { username: form.username, ...(form.password ? { password: form.password } : {}) };
+      const isEditingSelf = Boolean(record && record.id === getAdminId());
+      const payload = {
+        username: form.username,
+        ...(form.password ? { password: form.password } : {}),
+        ...(isEditingSelf && form.password ? { old_password: form.old_password } : {}),
+      };
       body = JSON.stringify(payload);
     }
-    await adminRequest(path, { method, body });
+    const updated = await adminRequest(path, { method, body });
+    if (entity === "admin" && record && record.id === getAdminId() && updated?.username) {
+      try {
+        const profile = JSON.parse(sessionStorage.getItem("admin_profile") || "{}");
+        sessionStorage.setItem("admin_profile", JSON.stringify({ ...profile, username: updated.username }));
+        setAdmin(updated.username);
+      } catch {
+        // Ignore storage errors
+      }
+    }
     setModal(null);
     await refresh();
   };
