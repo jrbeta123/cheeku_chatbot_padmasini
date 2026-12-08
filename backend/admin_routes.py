@@ -664,6 +664,13 @@ def create_admin_blueprint(
             password = data["password"]
             if not isinstance(password, str) or len(password) < 8:
                 return jsonify({"message": "Password must contain at least 8 characters"}), 400
+            # Verify current password when an admin updates their own account
+            if parsed_id == admin["_id"]:
+                old_password = data.get("old_password", "")
+                if not isinstance(old_password, str) or not old_password:
+                    return jsonify({"message": "Current password is required"}), 400
+                if not check_password_hash(target.get("password_hash", ""), old_password):
+                    return jsonify({"message": "Current password is incorrect"}), 401
             updates["password_hash"] = generate_password_hash(password, method="scrypt")
         if not updates:
             return jsonify({"message": "Provide a username or new password"}), 400
