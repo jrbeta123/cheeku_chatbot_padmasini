@@ -57,14 +57,11 @@ def _user_json(user):
     }
 
 
-def _material_json(material, subjects):
-    subject = subjects.find_one({"_id": material.get("subject_id")})
+def _material_json(material):
     return {
         "id": str(material["_id"]),
         "title": material.get("title", ""),
         "type": material.get("type", ""),
-        "subject_id": str(material.get("subject_id", "")),
-        "subject_name": subject.get("name", "") if subject else "",
         "chapter": material.get("chapter", ""),
         "description": material.get("description", ""),
         "content": material.get("content", ""),
@@ -98,7 +95,6 @@ def create_admin_blueprint(
     admins,
     jwt_secret,
     users,
-    subjects,
     materials,
     chats,
     upload_directory,
@@ -212,12 +208,6 @@ def create_admin_blueprint(
                 "description": f"Learning material added: {material.get('title', 'Untitled')}",
                 "created_at": _isoformat(material.get("created_at")),
             })
-        for subject in subjects.find().sort("created_at", -1).limit(5):
-            activity.append({
-                "type": "subject",
-                "description": f"Subject added: {subject.get('name', 'Untitled')}",
-                "created_at": _isoformat(subject.get("created_at")),
-            })
         for chat in chats.find().sort("timestamp", -1).limit(5):
             activity.append({
                 "type": "chat",
@@ -233,7 +223,6 @@ def create_admin_blueprint(
             "username": admin["username"],
             "statistics": {
                 "total_users": users.count_documents({}),
-                "total_subjects": subjects.count_documents({}),
                 "total_materials": materials.count_documents({}),
                 "total_admins": admins.count_documents({
                     "role": "ADMIN",
@@ -283,110 +272,6 @@ def create_admin_blueprint(
             return jsonify({"message": "User not found"}), 404
         return jsonify({"message": "User deleted"}), 200
 
-    @admin_bp.route("/subjects", methods=["GET"])
-    @admin_required
-    def list_subjects(admin):
-        result = []
-        for subject in subjects.find().sort("name", 1):
-            item = {
-                "id": str(subject["_id"]),
-                "name": subject.get("name", ""),
-                "description": subject.get("description", ""),
-                "created_at": _isoformat(subject.get("created_at")),
-                "material_count": materials.count_documents({
-                    "subject_id": subject["_id"],
-                }),
-            }
-            result.append(item)
-        return jsonify(result), 200
-
-    @admin_bp.route("/subjects", methods=["POST"])
-    @admin_required
-    def create_subject(admin):
-        data = request.get_json(silent=True)
-        if not isinstance(data, dict):
-            return jsonify({"message": "A JSON request body is required"}), 400
-        name = data.get("name", "")
-        description = data.get("description", "")
-        if not isinstance(name, str) or not isinstance(description, str):
-            return jsonify({"message": "Subject name and description must be text"}), 400
-        name = name.strip()
-        if not name or len(name) > 100:
-            return jsonify({"message": "Subject name must be between 1 and 100 characters"}), 400
-        if subjects.find_one({"name": {"$regex": f"^{re.escape(name)}$", "$options": "i"}}):
-            return jsonify({"message": "A subject with that name already exists"}), 409
-
-        subject = {
-            "name": name,
-            "description": description.strip(),
-            "created_at": datetime.now(timezone.utc),
-        }
-        result = subjects.insert_one(subject)
-        subject["_id"] = result.inserted_id
-        return jsonify({
-            "id": str(subject["_id"]),
-            "name": subject["name"],
-            "description": subject["description"],
-            "created_at": _isoformat(subject["created_at"]),
-            "material_count": 0,
-        }), 201
-
-    @admin_bp.route("/subjects/<subject_id>", methods=["PATCH"])
-    @admin_required
-    def update_subject(admin, subject_id):
-        parsed_id = _object_id(subject_id)
-        if parsed_id is None:
-            return jsonify({"message": "Invalid subject ID"}), 400
-        data = request.get_json(silent=True)
-        if not isinstance(data, dict):
-            return jsonify({"message": "A JSON request body is required"}), 400
-        subject = subjects.find_one({"_id": parsed_id})
-        if not subject:
-            return jsonify({"message": "Subject not found"}), 404
-
-        updates = {}
-        if "name" in data:
-            name = data["name"]
-            if not isinstance(name, str) or not name.strip() or len(name.strip()) > 100:
-                return jsonify({"message": "Subject name must be between 1 and 100 characters"}), 400
-            name = name.strip()
-            duplicate = subjects.find_one({
-                "_id": {"$ne": parsed_id},
-                "name": {"$regex": f"^{re.escape(name)}$", "$options": "i"},
-            })
-            if duplicate:
-                return jsonify({"message": "A subject with that name already exists"}), 409
-            updates["name"] = name
-        if "description" in data:
-            if not isinstance(data["description"], str):
-                return jsonify({"message": "Description must be text"}), 400
-            updates["description"] = data["description"].strip()
-        if updates:
-            subjects.update_one({"_id": parsed_id}, {"$set": updates})
-        subject.update(updates)
-        return jsonify({
-            "id": str(subject["_id"]),
-            "name": subject.get("name", ""),
-            "description": subject.get("description", ""),
-            "created_at": _isoformat(subject.get("created_at")),
-            "material_count": materials.count_documents({"subject_id": parsed_id}),
-        }), 200
-
-    @admin_bp.route("/subjects/<subject_id>", methods=["DELETE"])
-    @admin_required
-    def delete_subject(admin, subject_id):
-        parsed_id = _object_id(subject_id)
-        if parsed_id is None:
-            return jsonify({"message": "Invalid subject ID"}), 400
-        if materials.count_documents({"subject_id": parsed_id}):
-            return jsonify({
-                "message": "Move or delete this subject's learning materials first",
-            }), 409
-        result = subjects.delete_one({"_id": parsed_id})
-        if not result.deleted_count:
-            return jsonify({"message": "Subject not found"}), 404
-        return jsonify({"message": "Subject deleted"}), 200
-
     def read_material_payload(material=None):
         if request.files or request.form:
             return request.form, request.files.get("file")
@@ -398,10 +283,6 @@ def create_admin_blueprint(
             return None, "A JSON or multipart request body is required"
         title = payload.get("title", existing.get("title", "") if existing else "")
         kind = payload.get("type", existing.get("type", "") if existing else "")
-        subject_id = payload.get(
-            "subject_id",
-            str(existing.get("subject_id", "")) if existing else "",
-        )
         chapter = payload.get("chapter", existing.get("chapter", "") if existing else "")
         description = payload.get(
             "description",
@@ -419,12 +300,11 @@ def create_admin_blueprint(
         status = payload.get("status", existing.get("status", "draft") if existing else "draft")
         display_order = payload.get("display_order", existing.get("display_order", 0) if existing else 0)
 
-        if not all(isinstance(value, str) for value in (title, kind, subject_id, chapter, description, content)):
+        if not all(isinstance(value, str) for value in (title, kind, chapter, description, content)):
             return None, "Material fields must be text"
         title = title.strip()
         kind = kind.strip().lower()
         chapter = chapter.strip()
-        parsed_subject_id = _object_id(subject_id)
         try:
             display_order = int(display_order)
         except (TypeError, ValueError):
@@ -462,8 +342,6 @@ def create_admin_blueprint(
             return None, "Material type must be video, pdf, image, text, or rich_text"
         if not topic or len(topic) > 150:
             return None, "Topic or chapter name must be between 1 and 150 characters"
-        if parsed_subject_id is not None and not subjects.find_one({"_id": parsed_subject_id}):
-            return None, "Select a valid subject"
         if len(description) > 2000:
             return None, "Description cannot exceed 2000 characters"
         if kind in {"text", "rich_text"} and not content.strip():
@@ -472,7 +350,6 @@ def create_admin_blueprint(
         changes = {
             "title": title,
             "type": kind,
-            "subject_id": parsed_subject_id,
             "chapter": topic,
             "description": description.strip(),
             "content": content,
@@ -543,12 +420,6 @@ def create_admin_blueprint(
     @admin_required
     def list_materials(admin):
         query = {}
-        subject_id = request.args.get("subject_id")
-        if subject_id:
-            parsed_id = _object_id(subject_id)
-            if parsed_id is None:
-                return jsonify({"message": "Invalid subject ID"}), 400
-            query["subject_id"] = parsed_id
         chapter = request.args.get("chapter", "").strip()
         if chapter:
             query["chapter"] = {"$regex": re.escape(chapter), "$options": "i"}
@@ -561,7 +432,7 @@ def create_admin_blueprint(
                 {"description": {"$regex": pattern, "$options": "i"}},
             ]
         return jsonify([
-            _material_json(item, subjects)
+            _material_json(item)
             for item in materials.find(query).sort("created_at", -1)
         ]), 200
 
@@ -595,7 +466,7 @@ def create_admin_blueprint(
             remove_stored_file(storage_key)
             raise
         changes["_id"] = result.inserted_id
-        return jsonify(_material_json(changes, subjects)), 201
+        return jsonify(_material_json(changes)), 201
 
     @admin_bp.route("/materials/<material_id>", methods=["GET"])
     @admin_required
@@ -606,7 +477,7 @@ def create_admin_blueprint(
         material = materials.find_one({"_id": parsed_id})
         if not material:
             return jsonify({"message": "Learning material not found"}), 404
-        return jsonify(_material_json(material, subjects)), 200
+        return jsonify(_material_json(material)), 200
 
     @admin_bp.route("/materials/<material_id>", methods=["PATCH"])
     @admin_required
@@ -658,7 +529,7 @@ def create_admin_blueprint(
             material.pop("file_name", None)
             material.pop("file_size", None)
             material.pop("content_type", None)
-        return jsonify(_material_json(material, subjects)), 200
+        return jsonify(_material_json(material)), 200
 
     @admin_bp.route("/materials/<material_id>/file", methods=["GET"])
     @admin_required
@@ -697,7 +568,7 @@ def create_admin_blueprint(
         if not result.matched_count:
             return jsonify({"message": "Learning material not found"}), 404
         material = materials.find_one({"_id": parsed_id})
-        return jsonify(_material_json(material, subjects)), 200
+        return jsonify(_material_json(material)), 200
 
     @admin_bp.route("/materials/<material_id>", methods=["DELETE"])
     @admin_required

@@ -7,15 +7,13 @@ import "./AdminDashboard.css";
 const SECTIONS = [
   { id: "overview", label: "Overview", icon: "▦" },
   { id: "users", label: "Users", icon: "♙" },
-  { id: "subjects", label: "Subjects", icon: "▤" },
-  { id: "materials", label: "Learning materials", icon: "▧" },
+  { id: "materials", label: "Course Management", icon: "▧" },
   { id: "admins", label: "Administrators", icon: "♧" },
   { id: "chatbot", label: "Cheeku Chatbot", icon: "✦" },
 ];
 
 const EMPTY_STATS = {
   total_users: 0,
-  total_subjects: 0,
   total_materials: 0,
   total_admins: 0,
 };
@@ -50,13 +48,10 @@ function formatDate(value) {
     : date.toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
 }
 
-function ManagementModal({ entity, record, subjects, onClose, onSave }) {
+function ManagementModal({ entity, record, onClose, onSave }) {
   const [form, setForm] = useState(() => ({
-    name: record?.name || "",
-    description: record?.description || "",
     title: record?.title || "",
     type: record?.type || "video",
-    subject_id: record?.subject_id || subjects[0]?.id || "",
     chapter: record?.chapter || "",
     content: record?.content || "",
     language: record?.language || "Hindi",
@@ -84,8 +79,7 @@ function ManagementModal({ entity, record, subjects, onClose, onSave }) {
   const isEditingSelf = entity === "admin" && isEdit && record.id === getAdminId();
   const title = {
     user: "User details",
-    subject: isEdit ? "Edit subject" : "Add subject",
-    material: isEdit ? "Edit learning material" : "Add learning material",
+    material: isEdit ? "Edit course material" : "Add course material",
     admin: isEdit ? "Edit administrator" : "Add administrator",
   }[entity];
 
@@ -126,17 +120,6 @@ function ManagementModal({ entity, record, subjects, onClose, onSave }) {
             </div>
           )}
 
-          {entity === "subject" && (
-            <>
-              <label>Subject name
-                <input value={form.name} onChange={update("name")} maxLength={100} required />
-              </label>
-              <label>Description
-                <textarea value={form.description} onChange={update("description")} rows="4" maxLength={2000} />
-              </label>
-            </>
-          )}
-
           {entity === "material" && (
             <>
               <label>Title
@@ -163,19 +146,9 @@ function ManagementModal({ entity, record, subjects, onClose, onSave }) {
                   </select>
                 </label>
               )}
-              <div className="admin-form-row">
-                <label>Optional subject
-                  <select value={form.subject_id} onChange={update("subject_id")}>
-                    <option value="">None</option>
-                    {subjects.map((subject) => (
-                      <option key={subject.id} value={subject.id}>{subject.name}</option>
-                    ))}
-                  </select>
-                </label>
-                <label>Topic / chapter name
-                  <input value={form.topic} onChange={update("topic")} maxLength={150} required />
-                </label>
-              </div>
+              <label>Topic / chapter name
+                <input value={form.topic} onChange={update("topic")} maxLength={150} required />
+              </label>
               <div className="admin-form-row">
                 <label>Material type
                   <select value={form.type} onChange={update("type")}>
@@ -291,7 +264,7 @@ function MaterialPreview({ preview, onClose }) {
       <section className="admin-modal admin-preview-modal" role="dialog" aria-modal="true" aria-labelledby="preview-title">
         <header className="admin-modal-header">
           <div>
-            <span className="admin-eyebrow">{item.subject_name} · {item.chapter}</span>
+            <span className="admin-eyebrow">{item.language} · {item.main_category}{item.subcategory ? ` / ${item.subcategory}` : ""} · {item.topic || item.chapter}</span>
             <h2 id="preview-title">{item.title}</h2>
           </div>
           <button type="button" className="admin-icon-button" onClick={onClose} aria-label="Close preview">×</button>
@@ -320,14 +293,12 @@ function AdminDashboard() {
   const [stats, setStats] = useState(EMPTY_STATS);
   const [activity, setActivity] = useState([]);
   const [users, setUsers] = useState([]);
-  const [subjects, setSubjects] = useState([]);
   const [materials, setMaterials] = useState([]);
   const [admins, setAdmins] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [search, setSearch] = useState("");
   const [userDateFilter, setUserDateFilter] = useState("all");
-  const [subjectFilter, setSubjectFilter] = useState("all");
   const [modal, setModal] = useState(null);
   const [preview, setPreview] = useState(null);
 
@@ -340,23 +311,17 @@ function AdminDashboard() {
   const loadSection = useCallback(async (target) => {
     const path = {
       users: "/users",
-      subjects: "/subjects",
       materials: "/materials",
       admins: "/admins",
     }[target];
     if (!path) return;
     if (target === "materials") {
-      const [data, subjectData] = await Promise.all([
-        adminRequest(path),
-        adminRequest("/subjects"),
-      ]);
+      const data = await adminRequest(path);
       setMaterials(data);
-      setSubjects(subjectData);
       return;
     }
     const data = await adminRequest(path);
     if (target === "users") setUsers(data);
-    if (target === "subjects") setSubjects(data);
     if (target === "materials") setMaterials(data);
     if (target === "admins") setAdmins(data);
   }, []);
@@ -409,18 +374,12 @@ function AdminDashboard() {
     });
   }, [search, userDateFilter, users]);
 
-  const visibleSubjects = useMemo(() => {
-    const query = search.trim().toLowerCase();
-    return subjects.filter((subject) => !query || [subject.name, subject.description].some((value) => value?.toLowerCase().includes(query)));
-  }, [search, subjects]);
-
   const visibleMaterials = useMemo(() => {
     const query = search.trim().toLowerCase();
     return materials.filter((material) => (
-      (subjectFilter === "all" || material.subject_id === subjectFilter)
-      && (!query || [material.title, material.subject_name, material.chapter, material.type].some((value) => value?.toLowerCase().includes(query)))
+      !query || [material.title, material.language, material.main_category, material.subcategory, material.topic, material.type].some((value) => value?.toLowerCase().includes(query))
     ));
-  }, [materials, search, subjectFilter]);
+  }, [materials, search]);
 
   const visibleAdmins = useMemo(() => {
     const query = search.trim().toLowerCase();
@@ -431,7 +390,7 @@ function AdminDashboard() {
     setSection(nextSection);
     setSearch("");
     setMobileNavOpen(false);
-    if (["users", "subjects", "materials", "admins"].includes(nextSection)) {
+    if (["users", "materials", "admins"].includes(nextSection)) {
       setLoading(true);
       setError("");
       try {
@@ -458,7 +417,6 @@ function AdminDashboard() {
 
   const handleSave = async (entity, record, form, formElement) => {
     const route = {
-      subject: "subjects",
       material: "materials",
       admin: "admins",
     }[entity];
@@ -468,7 +426,7 @@ function AdminDashboard() {
     if (entity === "material") {
       body = new FormData();
       [
-        "title", "type", "subject_id", "chapter", "description", "content",
+        "title", "type", "chapter", "description", "content",
         "language", "main_category", "subcategory", "topic", "difficulty",
         "display_order", "learning_objectives", "tags", "reference_material", "status",
       ].forEach((field) => {
@@ -480,8 +438,6 @@ function AdminDashboard() {
       });
       const file = formElement.elements.file?.files?.[0];
       if (file) body.append("file", file);
-    } else if (entity === "subject") {
-      body = JSON.stringify({ name: form.name, description: form.description });
     } else {
       const isEditingSelf = Boolean(record && record.id === getAdminId());
       const payload = {
@@ -506,9 +462,9 @@ function AdminDashboard() {
   };
 
   const handleDelete = async (entity, record) => {
-    const labels = { user: "user", subject: "subject", material: "learning material", admin: "administrator" };
+    const labels = { user: "user", material: "course material", admin: "administrator" };
     if (!window.confirm(`Delete ${labels[entity]} "${record.name || record.title || record.username}"? This cannot be undone.`)) return;
-    const route = { user: "users", subject: "subjects", material: "materials", admin: "admins" }[entity];
+    const route = { user: "users", material: "materials", admin: "admins" }[entity];
     setError("");
     try {
       await adminRequest(`/${route}/${record.id}`, { method: "DELETE" });
@@ -610,8 +566,7 @@ function AdminDashboard() {
               <section className="admin-stat-grid" aria-label="Dashboard statistics">
                 {[
                   { label: "Registered users", value: stats.total_users, icon: "♙", tone: "mint" },
-                  { label: "Subjects", value: stats.total_subjects, icon: "▤", tone: "blue" },
-                  { label: "Learning materials", value: stats.total_materials, icon: "▧", tone: "amber" },
+                  { label: "Course materials", value: stats.total_materials, icon: "▧", tone: "blue" },
                   { label: "Administrators", value: stats.total_admins, icon: "♧", tone: "purple" },
                 ].map((stat) => (
                   <article className="admin-stat-card" key={stat.label}>
@@ -679,23 +634,11 @@ function AdminDashboard() {
             </section>
           )}
 
-          {section === "subjects" && (
-            <section className="admin-management">
-              <div className="admin-page-heading admin-heading-with-action"><div><span className="admin-eyebrow">CURRICULUM</span><h1>Subject management</h1><p>Organise learning materials under a subject.</p></div><button type="button" className="admin-button admin-button-primary" onClick={() => openNewRecord("subject")}>＋ Add subject</button></div>
-              <div className="admin-panel">
-                <div className="admin-table-toolbar"><div><h2>All subjects <span className="admin-count">{visibleSubjects.length}</span></h2></div><input className="admin-search" type="search" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search subjects" aria-label="Search subjects" /></div>
-                <div className="admin-table-wrap"><table className="admin-table"><thead><tr><th>Subject</th><th>Description</th><th>Materials</th><th>Added</th><th>Actions</th></tr></thead>
-                  <tbody>{visibleSubjects.map((subject) => <tr key={subject.id}><td><strong className="admin-table-primary">{subject.name}</strong></td><td className="admin-cell-description">{subject.description || "—"}</td><td>{subject.material_count}</td><td>{formatDate(subject.created_at)}</td><td><div className="admin-row-actions"><button type="button" className="admin-action-button" onClick={() => openEditRecord("subject", subject)}>Edit</button><button type="button" className="admin-action-button is-danger" onClick={() => handleDelete("subject", subject)}>Delete</button></div></td></tr>)}</tbody>
-                </table>{!loading && visibleSubjects.length === 0 && <p className="admin-empty">No subjects found.</p>}{loading && <p className="admin-empty">Loading subjects…</p>}</div>
-              </div>
-            </section>
-          )}
-
           {section === "materials" && (
             <section className="admin-management">
-              <div className="admin-page-heading admin-heading-with-action"><div><span className="admin-eyebrow">LEARNING LIBRARY</span><h1>Learning materials</h1><p>Manage videos, PDFs, images and text by subject and chapter.</p></div><button type="button" className="admin-button admin-button-primary" onClick={() => openNewRecord("material")}>＋ Add material</button></div>
+              <div className="admin-page-heading admin-heading-with-action"><div><span className="admin-eyebrow">COURSE MANAGEMENT · HINDI</span><h1>Hindi courses <span lang="hi">(हिंदी)</span></h1><p>Manage Grammar and Reading Comprehension lessons, drafts and published materials.</p></div><button type="button" className="admin-button admin-button-primary" onClick={() => openNewRecord("material")}>＋ Add course material</button></div>
               <div className="admin-panel">
-                <div className="admin-table-toolbar"><div><h2>All materials <span className="admin-count">{visibleMaterials.length}</span></h2></div><div className="admin-table-filters"><input className="admin-search" type="search" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search title or chapter" aria-label="Search learning materials" /><select value={subjectFilter} onChange={(event) => setSubjectFilter(event.target.value)} aria-label="Filter by subject"><option value="all">All subjects</option>{subjects.map((subject) => <option value={subject.id} key={subject.id}>{subject.name}</option>)}</select></div></div>
+                <div className="admin-table-toolbar"><div><h2>All course materials <span className="admin-count">{visibleMaterials.length}</span></h2></div><input className="admin-search" type="search" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search language, category or lesson" aria-label="Search course materials" /></div>
                 <div className="admin-table-wrap"><table className="admin-table"><thead><tr><th>Title</th><th>Language / category</th><th>Type / status</th><th>Order</th><th>Actions</th></tr></thead>
                   <tbody>{visibleMaterials.map((item) => <tr key={item.id}><td><strong className="admin-table-primary">{item.title}</strong><span className="admin-table-subtext">{item.topic || item.chapter}</span></td><td>{item.language || "Hindi"}<span className="admin-table-subtext">{item.main_category}{item.subcategory ? ` / ${item.subcategory}` : ""}</span></td><td><span className={`admin-type-badge ${item.type}`}>{item.type}</span><span className={`admin-status-badge ${item.status === "published" ? "is-published" : ""}`}>{item.status || "draft"}</span></td><td>{item.display_order ?? 0}</td><td><div className="admin-row-actions"><button type="button" className="admin-action-button" onClick={() => handleViewMaterial(item)}>View</button><button type="button" className="admin-action-button" onClick={() => openEditRecord("material", item)}>Edit</button><button type="button" className="admin-action-button" onClick={() => handlePublishStatus(item)}>{item.status === "published" ? "Unpublish" : "Publish"}</button><button type="button" className="admin-action-button is-danger" onClick={() => handleDelete("material", item)}>Delete</button></div></td></tr>)}</tbody>
                 </table>{!loading && visibleMaterials.length === 0 && <p className="admin-empty">No learning materials found.</p>}{loading && <p className="admin-empty">Loading learning materials…</p>}</div>
@@ -717,7 +660,7 @@ function AdminDashboard() {
         </div>
       </main>
 
-      {modal && <ManagementModal key={`${modal.entity}-${modal.record?.id || "new"}`} entity={modal.entity} record={modal.record} subjects={subjects} onClose={() => setModal(null)} onSave={handleSave} />}
+      {modal && <ManagementModal key={`${modal.entity}-${modal.record?.id || "new"}`} entity={modal.entity} record={modal.record} onClose={() => setModal(null)} onSave={handleSave} />}
       <MaterialPreview preview={preview} onClose={() => setPreview(null)} />
     </div>
   );

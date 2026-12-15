@@ -58,23 +58,9 @@ users = db["users"]
 chat_collection = db["chat_history"]
 reset_tokens = db["password_reset_tokens"]
 admins = db["admins"]
-subjects = db["subjects"]
 learning_materials = db["learning_materials"]
 
 app.config["MAX_CONTENT_LENGTH"] = 100 * 1024 * 1024
-
-for subject_name in ("Physics", "Chemistry", "Mathematics", "Biology"):
-    subjects.update_one(
-        {"name": subject_name},
-        {
-            "$setOnInsert": {
-                "name": subject_name,
-                "description": "",
-                "created_at": datetime.now(timezone.utc),
-            }
-        },
-        upsert=True,
-    )
 
 bootstrap_username = os.getenv("ADMIN_USERNAME", "").strip()
 bootstrap_password = os.getenv("ADMIN_PASSWORD", "")
@@ -94,7 +80,6 @@ app.register_blueprint(create_admin_blueprint(
     admins=admins,
     jwt_secret=JWT_SECRET,
     users=users,
-    subjects=subjects,
     materials=learning_materials,
     chats=chat_collection,
     upload_directory=os.getenv(

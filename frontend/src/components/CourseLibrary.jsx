@@ -27,7 +27,7 @@ function CourseLibrary() {
       setLoading(true);
       setError("");
       try {
-        const response = await fetch(`${API_BASE}/api/materials?language=Hindi`, {
+        const response = await fetch(`${API_BASE}/materials?language=Hindi`, {
           headers: { Authorization: `Bearer ${token}` },
         });
         const data = await response.json();
@@ -56,7 +56,8 @@ function CourseLibrary() {
     setFileUrl("");
     if (!item.file_url) return;
     try {
-      const response = await fetch(`${API_BASE}${item.file_url}`, {
+      const filePath = item.file_url.replace(/^\/api/, "");
+      const response = await fetch(`${API_BASE}${filePath}`, {
         headers: { Authorization: `Bearer ${localStorage.getItem("token")}` },
       });
       if (!response.ok) throw new Error("Unable to open this learning resource");

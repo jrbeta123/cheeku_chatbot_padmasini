@@ -10,11 +10,11 @@ Cheeku is a React/Vite application with a Flask API and MongoDB storage. The exi
 4. Start the API with `python app.py` from the `backend` directory.
 5. In `frontend`, set `VITE_API_URL` to the backend origin (for example, `http://localhost:5000`), install the npm dependencies, then run `npm run dev`.
 
-On startup, the backend creates the Physics, Chemistry, Mathematics, and Biology subjects when they are missing. Admin-managed videos, PDFs, and images are stored as files under `backend/uploads` by default; MongoDB stores their metadata. Set `ADMIN_UPLOAD_DIR` to use another persistent file directory. Individual uploads are limited to 100 MB.
+Course materials are organized by language and category. Hindi is the initial language; administrators can manage lessons from Course Management. Admin-managed videos, PDFs, and images are stored as files under `backend/uploads` by default; MongoDB stores their metadata. Set `ADMIN_UPLOAD_DIR` to use another persistent file directory. Individual uploads are limited to 100 MB.
 
 ## Admin API
 
-Admin endpoints are under `/api/admin`. After login, the frontend sends the short-lived admin JWT in the `Authorization: Bearer` header. The API checks that the administrator still exists and is active on each request. User, subject, learning-material, and administrator CRUD operations are restricted to authenticated administrators.
+Admin endpoints are under `/api/admin`. After login, the frontend sends the short-lived admin JWT in the `Authorization: Bearer` header. The API checks that the administrator still exists and is active on each request. Course-material and administrator management are restricted to authenticated administrators.
 
 ## Frontend checks
 
