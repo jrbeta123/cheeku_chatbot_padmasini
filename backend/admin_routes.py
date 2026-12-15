@@ -68,6 +68,19 @@ def _material_json(material, subjects):
         "chapter": material.get("chapter", ""),
         "description": material.get("description", ""),
         "content": material.get("content", ""),
+        "language": material.get("language", "Hindi"),
+        "main_category": material.get("main_category", ""),
+        "subcategory": material.get("subcategory", ""),
+        "topic": material.get("topic", ""),
+        "difficulty": material.get("difficulty", "Beginner"),
+        "display_order": material.get("display_order", 0),
+        "learning_objectives": material.get("learning_objectives", ""),
+        "tags": material.get("tags", []),
+        "reference_material": material.get("reference_material", ""),
+        "status": material.get("status", "draft"),
+        "content_items": material.get("content_items", []),
+        "created_by": str(material.get("created_by", "")),
+        "updated_by": str(material.get("updated_by", "")),
         "file_name": material.get("file_name", ""),
         "file_size": material.get("file_size"),
         "content_type": material.get("content_type", ""),
@@ -395,6 +408,16 @@ def create_admin_blueprint(
             existing.get("description", "") if existing else "",
         )
         content = payload.get("content", existing.get("content", "") if existing else "")
+        language = payload.get("language", existing.get("language", "Hindi") if existing else "Hindi")
+        main_category = payload.get("main_category", existing.get("main_category", "") if existing else "")
+        subcategory = payload.get("subcategory", existing.get("subcategory", "") if existing else "")
+        topic = payload.get("topic", existing.get("topic", "") if existing else "")
+        difficulty = payload.get("difficulty", existing.get("difficulty", "Beginner") if existing else "Beginner")
+        learning_objectives = payload.get("learning_objectives", existing.get("learning_objectives", "") if existing else "")
+        tags = payload.get("tags", existing.get("tags", []) if existing else [])
+        reference_material = payload.get("reference_material", existing.get("reference_material", "") if existing else "")
+        status = payload.get("status", existing.get("status", "draft") if existing else "draft")
+        display_order = payload.get("display_order", existing.get("display_order", 0) if existing else 0)
 
         if not all(isinstance(value, str) for value in (title, kind, subject_id, chapter, description, content)):
             return None, "Material fields must be text"
@@ -402,31 +425,72 @@ def create_admin_blueprint(
         kind = kind.strip().lower()
         chapter = chapter.strip()
         parsed_subject_id = _object_id(subject_id)
+        try:
+            display_order = int(display_order)
+        except (TypeError, ValueError):
+            return None, "Display order must be a whole number"
+        if isinstance(tags, str):
+            tags = [tag.strip() for tag in tags.split(",") if tag.strip()]
+        if not isinstance(tags, list) or not all(isinstance(tag, str) for tag in tags):
+            return None, "Tags must be a list or comma-separated text"
+        if not all(isinstance(value, str) for value in (
+            language, main_category, subcategory, topic, difficulty,
+            learning_objectives, reference_material, status,
+        )):
+            return None, "Course fields must be text"
+        language = language.strip()
+        main_category = main_category.strip()
+        subcategory = subcategory.strip()
+        topic = topic.strip()
+        difficulty = difficulty.strip()
+        status = status.strip().lower()
+        if language != "Hindi":
+            return None, "The initial course module supports Hindi only"
+        if main_category not in {"Grammar", "Reading Comprehension"}:
+            return None, "Main category must be Grammar or Reading Comprehension"
+        if main_category == "Reading Comprehension" and subcategory not in {"Anuchhed", "Gadya"}:
+            return None, "Reading Comprehension requires Anuchhed or Gadya"
+        if main_category == "Grammar":
+            subcategory = ""
+        if difficulty not in {"Beginner", "Intermediate", "Advanced"}:
+            return None, "Difficulty must be Beginner, Intermediate, or Advanced"
+        if status not in {"draft", "published"}:
+            return None, "Publication status must be draft or published"
         if not title or len(title) > 200:
             return None, "Title must be between 1 and 200 characters"
-        if kind not in {"video", "pdf", "image", "text"}:
-            return None, "Material type must be video, pdf, image, or text"
-        if not chapter or len(chapter) > 150:
-            return None, "Chapter must be between 1 and 150 characters"
-        if parsed_subject_id is None or not subjects.find_one({"_id": parsed_subject_id}):
+        if kind not in {"video", "pdf", "image", "text", "rich_text"}:
+            return None, "Material type must be video, pdf, image, text, or rich_text"
+        if not topic or len(topic) > 150:
+            return None, "Topic or chapter name must be between 1 and 150 characters"
+        if parsed_subject_id is not None and not subjects.find_one({"_id": parsed_subject_id}):
             return None, "Select a valid subject"
         if len(description) > 2000:
             return None, "Description cannot exceed 2000 characters"
-        if kind == "text" and not content.strip():
-            return None, "Text materials require content"
+        if kind in {"text", "rich_text"} and not content.strip():
+            return None, "Text or rich text materials require content"
 
         changes = {
             "title": title,
             "type": kind,
             "subject_id": parsed_subject_id,
-            "chapter": chapter,
+            "chapter": topic,
             "description": description.strip(),
             "content": content,
+            "language": language,
+            "main_category": main_category,
+            "subcategory": subcategory,
+            "topic": topic,
+            "difficulty": difficulty,
+            "display_order": display_order,
+            "learning_objectives": learning_objectives.strip(),
+            "tags": tags[:30],
+            "reference_material": reference_material.strip(),
+            "status": status,
         }
         if existing and existing.get("storage_key") and kind == "text":
             changes["_remove_file"] = True
         if uploaded_file and uploaded_file.filename:
-            if kind == "text":
+            if kind in {"text", "rich_text"}:
                 return None, "Text materials cannot include a file"
             safe_name = secure_filename(uploaded_file.filename)
             extension = Path(safe_name).suffix.lower().lstrip(".")
@@ -440,9 +504,9 @@ def create_admin_blueprint(
                 return None, "Uploaded file must be a PDF"
             changes["_uploaded_file"] = uploaded_file
             changes["_safe_name"] = safe_name
-        elif kind != "text" and not (existing and existing.get("storage_key")):
+        elif kind not in {"text", "rich_text"} and not (existing and existing.get("storage_key")):
             return None, f"Upload a file for {kind} materials"
-        elif kind == "text":
+        elif kind in {"text", "rich_text"}:
             changes["content"] = content.strip()
         elif existing and existing.get("type") != kind:
             return None, "Upload a replacement file when changing the material type"
@@ -510,10 +574,22 @@ def create_admin_blueprint(
             return jsonify({"message": error}), 400
         changes["created_at"] = datetime.now(timezone.utc)
         changes["updated_at"] = changes["created_at"]
+        changes["created_by"] = admin["_id"]
+        changes["updated_by"] = admin["_id"]
+        changes["content_items"] = [{
+            "type": changes["type"],
+            "content": changes.get("content", ""),
+            "file_name": "",
+        }]
         storage_key = None
         try:
             storage_key = save_material_file(changes)
             changes.pop("_remove_file", None)
+            changes["content_items"] = [{
+                "type": changes["type"],
+                "content": changes.get("content", ""),
+                "file_name": changes.get("file_name", ""),
+            }]
             result = materials.insert_one(changes)
         except Exception:
             remove_stored_file(storage_key)
@@ -548,6 +624,7 @@ def create_admin_blueprint(
 
         previous_key = material.get("storage_key")
         changes["updated_at"] = datetime.now(timezone.utc)
+        changes["updated_by"] = admin["_id"]
         new_key = None
         try:
             new_key = save_material_file(changes)
@@ -567,6 +644,15 @@ def create_admin_blueprint(
         if previous_key and (new_key or remove_file):
             remove_stored_file(previous_key)
         material.update(changes)
+        material["content_items"] = [{
+            "type": material.get("type", ""),
+            "content": material.get("content", ""),
+            "file_name": material.get("file_name", ""),
+        }]
+        materials.update_one(
+            {"_id": parsed_id},
+            {"$set": {"content_items": material["content_items"]}},
+        )
         if remove_file:
             material.pop("storage_key", None)
             material.pop("file_name", None)
@@ -589,6 +675,29 @@ def create_admin_blueprint(
             as_attachment=False,
             download_name=material.get("file_name") or material["storage_key"],
         )
+
+    @admin_bp.route("/materials/<material_id>/publish", methods=["PATCH"])
+    @admin_required
+    def publish_material(admin, material_id):
+        parsed_id = _object_id(material_id)
+        if parsed_id is None:
+            return jsonify({"message": "Invalid material ID"}), 400
+        data = request.get_json(silent=True) or {}
+        status = data.get("status", "")
+        if status not in {"draft", "published"}:
+            return jsonify({"message": "Status must be draft or published"}), 400
+        result = materials.update_one(
+            {"_id": parsed_id},
+            {"$set": {
+                "status": status,
+                "updated_at": datetime.now(timezone.utc),
+                "updated_by": admin["_id"],
+            }},
+        )
+        if not result.matched_count:
+            return jsonify({"message": "Learning material not found"}), 404
+        material = materials.find_one({"_id": parsed_id})
+        return jsonify(_material_json(material, subjects)), 200
 
     @admin_bp.route("/materials/<material_id>", methods=["DELETE"])
     @admin_required

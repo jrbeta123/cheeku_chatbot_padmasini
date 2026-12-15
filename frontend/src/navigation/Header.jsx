@@ -1,9 +1,6 @@
 import "./Header.css";
-import { useNavigate } from "react-router-dom";
 
 function Header() {
-  const navigate = useNavigate();
-
   const handleLogout = () => {
   localStorage.clear();
   window.location.href = "/";
@@ -16,6 +13,7 @@ function Header() {
       <nav>
         <a href="#home">Home</a>
         <a href="#chat">Chat</a>
+        <a href="/courses">Courses</a>
         <a href="#about">About</a>
 
         <a onClick={handleLogout}>

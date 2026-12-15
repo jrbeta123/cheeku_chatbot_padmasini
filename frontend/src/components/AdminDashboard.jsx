@@ -59,6 +59,16 @@ function ManagementModal({ entity, record, subjects, onClose, onSave }) {
     subject_id: record?.subject_id || subjects[0]?.id || "",
     chapter: record?.chapter || "",
     content: record?.content || "",
+    language: record?.language || "Hindi",
+    main_category: record?.main_category || "Grammar",
+    subcategory: record?.subcategory || "Anuchhed",
+    topic: record?.topic || record?.chapter || "",
+    difficulty: record?.difficulty || "Beginner",
+    display_order: record?.display_order ?? 0,
+    learning_objectives: record?.learning_objectives || "",
+    tags: Array.isArray(record?.tags) ? record.tags.join(", ") : (record?.tags || ""),
+    reference_material: record?.reference_material || "",
+    status: record?.status || "draft",
     username: record?.username || "",
     old_password: "",
     password: "",
@@ -133,28 +143,60 @@ function ManagementModal({ entity, record, subjects, onClose, onSave }) {
                 <input value={form.title} onChange={update("title")} maxLength={200} required />
               </label>
               <div className="admin-form-row">
-                <label>Subject
-                  <select value={form.subject_id} onChange={update("subject_id")} required>
+                <label>Language
+                  <select value={form.language} onChange={update("language")}>
+                    <option value="Hindi">Hindi (हिंदी)</option>
+                  </select>
+                </label>
+                <label>Main category
+                  <select value={form.main_category} onChange={update("main_category")}>
+                    <option value="Grammar">Hindi Grammar (हिंदी व्याकरण)</option>
+                    <option value="Reading Comprehension">Reading Comprehension (पठन बोध)</option>
+                  </select>
+                </label>
+              </div>
+              {form.main_category === "Reading Comprehension" && (
+                <label>Subcategory
+                  <select value={form.subcategory} onChange={update("subcategory")}>
+                    <option value="Anuchhed">Anuchhed (अनुच्छेद)</option>
+                    <option value="Gadya">Gadya (गद्य)</option>
+                  </select>
+                </label>
+              )}
+              <div className="admin-form-row">
+                <label>Optional subject
+                  <select value={form.subject_id} onChange={update("subject_id")}>
+                    <option value="">None</option>
                     {subjects.map((subject) => (
                       <option key={subject.id} value={subject.id}>{subject.name}</option>
                     ))}
                   </select>
                 </label>
-                <label>Chapter
-                  <input value={form.chapter} onChange={update("chapter")} maxLength={150} required />
+                <label>Topic / chapter name
+                  <input value={form.topic} onChange={update("topic")} maxLength={150} required />
                 </label>
               </div>
-              <label>Material type
-                <select value={form.type} onChange={update("type")}>
-                  <option value="video">Video</option>
-                  <option value="pdf">PDF</option>
-                  <option value="image">Image</option>
-                  <option value="text">Text</option>
-                </select>
-              </label>
-              {form.type === "text" ? (
+              <div className="admin-form-row">
+                <label>Material type
+                  <select value={form.type} onChange={update("type")}>
+                    <option value="rich_text">Rich text</option>
+                    <option value="text">Plain text</option>
+                    <option value="pdf">PDF</option>
+                    <option value="image">Image</option>
+                    <option value="video">Video</option>
+                  </select>
+                </label>
+                <label>Difficulty
+                  <select value={form.difficulty} onChange={update("difficulty")}>
+                    <option value="Beginner">Beginner</option>
+                    <option value="Intermediate">Intermediate</option>
+                    <option value="Advanced">Advanced</option>
+                  </select>
+                </label>
+              </div>
+              {form.type === "text" || form.type === "rich_text" ? (
                 <label>Learning content
-                  <textarea value={form.content} onChange={update("content")} rows="6" required />
+                  <textarea value={form.content} onChange={update("content")} rows="8" required />
                 </label>
               ) : (
                 <label>Upload file {record?.file_name && <span className="admin-field-hint">(Current: {record.file_name})</span>}
@@ -168,6 +210,26 @@ function ManagementModal({ entity, record, subjects, onClose, onSave }) {
               )}
               <label>Description
                 <textarea value={form.description} onChange={update("description")} rows="3" maxLength={2000} />
+              </label>
+              <label>Learning objectives
+                <textarea value={form.learning_objectives} onChange={update("learning_objectives")} rows="3" maxLength={3000} />
+              </label>
+              <div className="admin-form-row">
+                <label>Keywords / tags
+                  <input value={form.tags} onChange={update("tags")} placeholder="grammar, hindi, vowels" />
+                </label>
+                <label>Display order
+                  <input type="number" min="0" step="1" value={form.display_order} onChange={update("display_order")} />
+                </label>
+              </div>
+              <label>Optional reference material
+                <input value={form.reference_material} onChange={update("reference_material")} maxLength={2000} />
+              </label>
+              <label>Publication status
+                <select value={form.status} onChange={update("status")}>
+                  <option value="draft">Draft</option>
+                  <option value="published">Published</option>
+                </select>
               </label>
             </>
           )}
@@ -238,6 +300,9 @@ function MaterialPreview({ preview, onClose }) {
           {loading && <p className="admin-muted">Loading material…</p>}
           {error && <p className="admin-alert admin-alert-error">{error}</p>}
           {!loading && !error && item.type === "text" && <p className="admin-material-text">{item.content}</p>}
+          {!loading && !error && item.type === "rich_text" && (
+            <div className="admin-material-text" dangerouslySetInnerHTML={{ __html: item.content }} />
+          )}
           {!loading && !error && url && item.type === "image" && <img src={url} alt={item.title} />}
           {!loading && !error && url && item.type === "video" && <video src={url} controls />}
           {!loading && !error && url && item.type === "pdf" && <iframe src={url} title={item.title} />}
@@ -402,7 +467,15 @@ function AdminDashboard() {
     let body;
     if (entity === "material") {
       body = new FormData();
-      ["title", "type", "subject_id", "chapter", "description", "content"].forEach((field) => {
+      [
+        "title", "type", "subject_id", "chapter", "description", "content",
+        "language", "main_category", "subcategory", "topic", "difficulty",
+        "display_order", "learning_objectives", "tags", "reference_material", "status",
+      ].forEach((field) => {
+        if (field === "chapter") {
+          body.append(field, form.topic || "");
+          return;
+        }
         body.append(field, form[field] || "");
       });
       const file = formElement.elements.file?.files?.[0];
@@ -442,6 +515,20 @@ function AdminDashboard() {
       await refresh();
     } catch (deleteError) {
       setError(deleteError.message || `Unable to delete ${labels[entity]}`);
+    }
+  };
+
+  const handlePublishStatus = async (item) => {
+    const nextStatus = item.status === "published" ? "draft" : "published";
+    setError("");
+    try {
+      await adminRequest(`/materials/${item.id}/publish`, {
+        method: "PATCH",
+        body: JSON.stringify({ status: nextStatus }),
+      });
+      await refresh();
+    } catch (publishError) {
+      setError(publishError.message || "Unable to change publication status");
     }
   };
 
@@ -609,8 +696,8 @@ function AdminDashboard() {
               <div className="admin-page-heading admin-heading-with-action"><div><span className="admin-eyebrow">LEARNING LIBRARY</span><h1>Learning materials</h1><p>Manage videos, PDFs, images and text by subject and chapter.</p></div><button type="button" className="admin-button admin-button-primary" onClick={() => openNewRecord("material")}>＋ Add material</button></div>
               <div className="admin-panel">
                 <div className="admin-table-toolbar"><div><h2>All materials <span className="admin-count">{visibleMaterials.length}</span></h2></div><div className="admin-table-filters"><input className="admin-search" type="search" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search title or chapter" aria-label="Search learning materials" /><select value={subjectFilter} onChange={(event) => setSubjectFilter(event.target.value)} aria-label="Filter by subject"><option value="all">All subjects</option>{subjects.map((subject) => <option value={subject.id} key={subject.id}>{subject.name}</option>)}</select></div></div>
-                <div className="admin-table-wrap"><table className="admin-table"><thead><tr><th>Title</th><th>Subject / chapter</th><th>Type</th><th>Added</th><th>Actions</th></tr></thead>
-                  <tbody>{visibleMaterials.map((item) => <tr key={item.id}><td><strong className="admin-table-primary">{item.title}</strong></td><td>{item.subject_name}<span className="admin-table-subtext">{item.chapter}</span></td><td><span className={`admin-type-badge ${item.type}`}>{item.type}</span></td><td>{formatDate(item.created_at)}</td><td><div className="admin-row-actions"><button type="button" className="admin-action-button" onClick={() => handleViewMaterial(item)}>View</button><button type="button" className="admin-action-button" onClick={() => openEditRecord("material", item)}>Edit</button><button type="button" className="admin-action-button is-danger" onClick={() => handleDelete("material", item)}>Delete</button></div></td></tr>)}</tbody>
+                <div className="admin-table-wrap"><table className="admin-table"><thead><tr><th>Title</th><th>Language / category</th><th>Type / status</th><th>Order</th><th>Actions</th></tr></thead>
+                  <tbody>{visibleMaterials.map((item) => <tr key={item.id}><td><strong className="admin-table-primary">{item.title}</strong><span className="admin-table-subtext">{item.topic || item.chapter}</span></td><td>{item.language || "Hindi"}<span className="admin-table-subtext">{item.main_category}{item.subcategory ? ` / ${item.subcategory}` : ""}</span></td><td><span className={`admin-type-badge ${item.type}`}>{item.type}</span><span className={`admin-status-badge ${item.status === "published" ? "is-published" : ""}`}>{item.status || "draft"}</span></td><td>{item.display_order ?? 0}</td><td><div className="admin-row-actions"><button type="button" className="admin-action-button" onClick={() => handleViewMaterial(item)}>View</button><button type="button" className="admin-action-button" onClick={() => openEditRecord("material", item)}>Edit</button><button type="button" className="admin-action-button" onClick={() => handlePublishStatus(item)}>{item.status === "published" ? "Unpublish" : "Publish"}</button><button type="button" className="admin-action-button is-danger" onClick={() => handleDelete("material", item)}>Delete</button></div></td></tr>)}</tbody>
                 </table>{!loading && visibleMaterials.length === 0 && <p className="admin-empty">No learning materials found.</p>}{loading && <p className="admin-empty">Loading learning materials…</p>}</div>
               </div>
             </section>

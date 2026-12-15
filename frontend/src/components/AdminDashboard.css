@@ -647,6 +647,9 @@
 .admin-type-badge.pdf { color: #bb5656; background: #fff0ef; }
 .admin-type-badge.image { color: #3677a9; background: #ebf5fb; }
 .admin-type-badge.text { color: #a46f1f; background: #fff6e3; }
+.admin-type-badge.rich_text { color: #16764a; background: #eaf5ee; }
+.admin-status-badge { display: inline-block; margin-left: 6px; padding: 4px 8px; color: #81733a; background: #fff7dc; border-radius: 5px; font-size: 10px; font-weight: 700; text-transform: capitalize; }
+.admin-status-badge.is-published { color: #16764a; background: #eaf5ee; }
 .admin-role-badge { color: var(--admin-green); background: #eaf5ee; }
 
 .admin-you-label {

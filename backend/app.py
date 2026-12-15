@@ -5,8 +5,9 @@ from datetime import datetime, timedelta, timezone
 from functools import wraps
 
 import jwt
+from bson import ObjectId
 from dotenv import load_dotenv
-from flask import Flask, request, jsonify
+from flask import Flask, request, jsonify, send_from_directory
 from flask_cors import CORS
 from pymongo import MongoClient
 from werkzeug.security import (
@@ -101,6 +102,37 @@ app.register_blueprint(create_admin_blueprint(
         os.path.join(os.path.dirname(__file__), "uploads"),
     ),
 ))
+
+
+def published_course_json(material):
+    return {
+        "id": str(material["_id"]),
+        "title": material.get("title", ""),
+        "description": material.get("description", ""),
+        "language": material.get("language", "Hindi"),
+        "main_category": material.get("main_category", ""),
+        "subcategory": material.get("subcategory", ""),
+        "topic": material.get("topic", ""),
+        "chapter": material.get("chapter", ""),
+        "difficulty": material.get("difficulty", "Beginner"),
+        "display_order": material.get("display_order", 0),
+        "type": material.get("type", ""),
+        "content": material.get("content", ""),
+        "learning_objectives": material.get("learning_objectives", ""),
+        "tags": material.get("tags", []),
+        "reference_material": material.get("reference_material", ""),
+        "status": "published",
+        "content_items": material.get("content_items", []),
+        "file_name": material.get("file_name", ""),
+        "file_size": material.get("file_size"),
+        "content_type": material.get("content_type", ""),
+        "file_url": (
+            f"/api/materials/{material['_id']}/file"
+            if material.get("storage_key") else ""
+        ),
+        "created_at": material.get("created_at").isoformat() if isinstance(material.get("created_at"), datetime) else material.get("created_at"),
+        "updated_at": material.get("updated_at").isoformat() if isinstance(material.get("updated_at"), datetime) else material.get("updated_at"),
+    }
 
 
 @app.errorhandler(413)
@@ -405,6 +437,87 @@ def get_history(login_id):
             chat_item["timestamp"] = chat_item["timestamp"].isoformat()
 
     return jsonify(chats)
+
+
+# --------------------------------------------------
+# PUBLISHED COURSE MATERIALS
+# --------------------------------------------------
+
+@app.route("/api/materials", methods=["GET"])
+@token_required
+def list_published_materials(login_id):
+    if not users.find_one({"login_id": login_id}):
+        return jsonify({"message": "User account unavailable"}), 403
+
+    query = {"status": "published"}
+    language = request.args.get("language", "").strip()
+    main_category = request.args.get("category", "").strip()
+    subcategory = request.args.get("subcategory", "").strip()
+    search = request.args.get("search", "").strip()
+    if language:
+        query["language"] = language
+    if main_category:
+        query["main_category"] = main_category
+    if subcategory:
+        query["subcategory"] = subcategory
+    if search:
+        import re
+        pattern = re.escape(search)
+        query["$or"] = [
+            {"title": {"$regex": pattern, "$options": "i"}},
+            {"topic": {"$regex": pattern, "$options": "i"}},
+            {"description": {"$regex": pattern, "$options": "i"}},
+        ]
+
+    result = [
+        published_course_json(material)
+        for material in learning_materials.find(query).sort([
+            ("display_order", 1),
+            ("created_at", -1),
+        ])
+    ]
+    return jsonify(result), 200
+
+
+@app.route("/api/materials/<material_id>", methods=["GET"])
+@token_required
+def get_published_material(login_id, material_id):
+    if not users.find_one({"login_id": login_id}):
+        return jsonify({"message": "User account unavailable"}), 403
+    if not ObjectId.is_valid(material_id):
+        return jsonify({"message": "Invalid material ID"}), 400
+    material = learning_materials.find_one({
+        "_id": ObjectId(material_id),
+        "status": "published",
+    })
+    if not material:
+        return jsonify({"message": "Published learning material not found"}), 404
+    return jsonify(published_course_json(material)), 200
+
+
+@app.route("/api/materials/<material_id>/file", methods=["GET"])
+@token_required
+def get_published_material_file(login_id, material_id):
+    if not users.find_one({"login_id": login_id}):
+        return jsonify({"message": "User account unavailable"}), 403
+    if not ObjectId.is_valid(material_id):
+        return jsonify({"message": "Invalid material ID"}), 400
+    material = learning_materials.find_one({
+        "_id": ObjectId(material_id),
+        "status": "published",
+    })
+    if not material or not material.get("storage_key"):
+        return jsonify({"message": "Published material file not found"}), 404
+    upload_directory = os.getenv(
+        "ADMIN_UPLOAD_DIR",
+        os.path.join(os.path.dirname(__file__), "uploads"),
+    )
+    return send_from_directory(
+        upload_directory,
+        material["storage_key"],
+        as_attachment=False,
+        download_name=material.get("file_name") or material["storage_key"],
+    )
 
 
 # --------------------------------------------------
