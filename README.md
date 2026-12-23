@@ -18,4 +18,4 @@ Admin endpoints are under `/api/admin`. After login, the frontend sends the shor
 
 ## Frontend checks
 
-Run `npm run build` and `npm run lint` from `frontend`.
+Run `npm run build`, `npm run lint`, and `npm test` from `frontend`.

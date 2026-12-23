@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import Chatbot from "./Chatbot";
 import { adminRequest, adminRequestBlob } from "./adminApi";
+import { COURSE_CATEGORIES, groupMaterialsByChapter } from "./courseManagement";
 import "./AdminDashboard.css";
 
 const SECTIONS = [
@@ -48,16 +49,24 @@ function formatDate(value) {
     : date.toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
 }
 
-function ManagementModal({ entity, record, onClose, onSave }) {
+function ManagementModal({
+  entity,
+  record,
+  onClose,
+  onSave,
+  initialCategory,
+  initialTopic,
+  initialSubcategory,
+}) {
   const [form, setForm] = useState(() => ({
     title: record?.title || "",
     type: record?.type || "video",
     chapter: record?.chapter || "",
     content: record?.content || "",
     language: record?.language || "Hindi",
-    main_category: record?.main_category || "Grammar",
-    subcategory: record?.subcategory || "Anuchhed",
-    topic: record?.topic || record?.chapter || "",
+    main_category: record?.main_category || initialCategory || "Grammar",
+    subcategory: record?.subcategory || initialSubcategory || "Anuchhed",
+    topic: record?.topic || record?.chapter || initialTopic || "",
     difficulty: record?.difficulty || "Beginner",
     display_order: record?.display_order ?? 0,
     learning_objectives: record?.learning_objectives || "",
@@ -299,6 +308,8 @@ function AdminDashboard() {
   const [error, setError] = useState("");
   const [search, setSearch] = useState("");
   const [userDateFilter, setUserDateFilter] = useState("all");
+  const [selectedCourse, setSelectedCourse] = useState(null);
+  const [selectedChapterId, setSelectedChapterId] = useState(null);
   const [modal, setModal] = useState(null);
   const [preview, setPreview] = useState(null);
 
@@ -386,9 +397,17 @@ function AdminDashboard() {
     return admins.filter((item) => !query || item.username.toLowerCase().includes(query));
   }, [admins, search]);
 
+  const courseChapters = useMemo(
+    () => selectedCourse ? groupMaterialsByChapter(visibleMaterials, selectedCourse) : [],
+    [visibleMaterials, selectedCourse],
+  );
+  const selectedChapter = courseChapters.find((chapter) => chapter.id === selectedChapterId);
+
   const selectSection = async (nextSection) => {
     setSection(nextSection);
     setSearch("");
+    setSelectedCourse(null);
+    setSelectedChapterId(null);
     setMobileNavOpen(false);
     if (["users", "materials", "admins"].includes(nextSection)) {
       setLoading(true);
@@ -503,7 +522,13 @@ function AdminDashboard() {
     }
   };
 
-  const openNewRecord = (entity) => setModal({ entity, record: null });
+  const openNewRecord = (entity) => setModal({
+    entity,
+    record: null,
+    initialCategory: selectedCourse || "Grammar",
+    initialTopic: selectedChapter?.title || "",
+    initialSubcategory: selectedChapter?.subcategory || "Anuchhed",
+  });
   const openEditRecord = (entity, record) => setModal({ entity, record });
 
   const sectionName = SECTIONS.find((item) => item.id === section)?.label || "Overview";
@@ -636,13 +661,108 @@ function AdminDashboard() {
 
           {section === "materials" && (
             <section className="admin-management">
-              <div className="admin-page-heading admin-heading-with-action"><div><span className="admin-eyebrow">COURSE MANAGEMENT · HINDI</span><h1>Hindi courses <span lang="hi">(हिंदी)</span></h1><p>Manage Grammar and Reading Comprehension lessons, drafts and published materials.</p></div><button type="button" className="admin-button admin-button-primary" onClick={() => openNewRecord("material")}>＋ Add course material</button></div>
-              <div className="admin-panel">
-                <div className="admin-table-toolbar"><div><h2>All course materials <span className="admin-count">{visibleMaterials.length}</span></h2></div><input className="admin-search" type="search" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search language, category or lesson" aria-label="Search course materials" /></div>
-                <div className="admin-table-wrap"><table className="admin-table"><thead><tr><th>Title</th><th>Language / category</th><th>Type / status</th><th>Order</th><th>Actions</th></tr></thead>
-                  <tbody>{visibleMaterials.map((item) => <tr key={item.id}><td><strong className="admin-table-primary">{item.title}</strong><span className="admin-table-subtext">{item.topic || item.chapter}</span></td><td>{item.language || "Hindi"}<span className="admin-table-subtext">{item.main_category}{item.subcategory ? ` / ${item.subcategory}` : ""}</span></td><td><span className={`admin-type-badge ${item.type}`}>{item.type}</span><span className={`admin-status-badge ${item.status === "published" ? "is-published" : ""}`}>{item.status || "draft"}</span></td><td>{item.display_order ?? 0}</td><td><div className="admin-row-actions"><button type="button" className="admin-action-button" onClick={() => handleViewMaterial(item)}>View</button><button type="button" className="admin-action-button" onClick={() => openEditRecord("material", item)}>Edit</button><button type="button" className="admin-action-button" onClick={() => handlePublishStatus(item)}>{item.status === "published" ? "Unpublish" : "Publish"}</button><button type="button" className="admin-action-button is-danger" onClick={() => handleDelete("material", item)}>Delete</button></div></td></tr>)}</tbody>
-                </table>{!loading && visibleMaterials.length === 0 && <p className="admin-empty">No learning materials found.</p>}{loading && <p className="admin-empty">Loading learning materials…</p>}</div>
+              <div className="admin-page-heading admin-heading-with-action">
+                <div>
+                  <span className="admin-eyebrow">COURSE MANAGEMENT · HINDI</span>
+                  <h1>{selectedCourse ? COURSE_CATEGORIES.find((course) => course.id === selectedCourse)?.label : "Hindi courses"} <span lang="hi">(हिंदी)</span></h1>
+                  <p>{selectedChapter ? `Manage the sections in ${selectedChapter.title}.` : selectedCourse ? "Choose a chapter to view and manage its sections." : "Choose a course to browse its chapters and sections."}</p>
+                </div>
+                <button type="button" className="admin-button admin-button-primary" onClick={() => openNewRecord("material")}>＋ Add course material</button>
               </div>
+              <div className="admin-course-toolbar">
+                {selectedCourse ? (
+                  <nav className="admin-course-breadcrumb" aria-label="Course navigation">
+                    <button type="button" onClick={() => { setSelectedCourse(null); setSelectedChapterId(null); }}>All courses</button>
+                    <span aria-hidden="true">/</span>
+                    {!selectedChapter ? <strong>{COURSE_CATEGORIES.find((course) => course.id === selectedCourse)?.label}</strong> : (
+                      <>
+                        <button type="button" onClick={() => setSelectedChapterId(null)}>{COURSE_CATEGORIES.find((course) => course.id === selectedCourse)?.label}</button>
+                        <span aria-hidden="true">/</span>
+                        <strong>{selectedChapter.title}</strong>
+                      </>
+                    )}
+                  </nav>
+                ) : <h2>Courses <span className="admin-count">{COURSE_CATEGORIES.length}</span></h2>}
+                <input className="admin-search" type="search" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search course materials" aria-label="Search course materials" />
+              </div>
+
+              {loading ? <p className="admin-empty">Loading learning materials…</p> : (
+                <>
+                  {!selectedCourse && (
+                    <div className="admin-course-grid">
+                      {COURSE_CATEGORIES.map((course) => {
+                        const courseMaterials = visibleMaterials.filter((item) => item.main_category === course.id);
+                        const chapterCount = groupMaterialsByChapter(courseMaterials, course.id).length;
+                        return (
+                          <button
+                            type="button"
+                            className="admin-course-card"
+                            key={course.id}
+                            onClick={() => { setSelectedCourse(course.id); setSelectedChapterId(null); }}
+                          >
+                            <span className="admin-course-card-icon" aria-hidden="true">{course.id === "Grammar" ? "Aa" : "文"}</span>
+                            <span className="admin-eyebrow">HINDI COURSE</span>
+                            <strong>{course.label}</strong>
+                            <span className="admin-course-card-description">{course.description}</span>
+                            <span className="admin-course-card-footer">{chapterCount} chapters <span aria-hidden="true">→</span></span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  {selectedCourse && !selectedChapter && (
+                    <div className="admin-course-grid">
+                      {courseChapters.map((chapter) => (
+                        <button
+                          type="button"
+                          className="admin-course-card admin-chapter-card"
+                          key={chapter.id}
+                          onClick={() => setSelectedChapterId(chapter.id)}
+                        >
+                          <span className="admin-course-card-icon" aria-hidden="true">▤</span>
+                          {chapter.subcategory && <span className="admin-eyebrow">{chapter.subcategory}</span>}
+                          <strong>{chapter.title}</strong>
+                          <span className="admin-course-card-description">{chapter.materials.length} sections</span>
+                          <span className="admin-course-card-footer">Open chapter <span aria-hidden="true">→</span></span>
+                        </button>
+                      ))}
+                      {courseChapters.length === 0 && <p className="admin-empty">No chapters found for this course.</p>}
+                    </div>
+                  )}
+
+                  {selectedCourse && selectedChapter && (
+                    <section className="admin-course-sections" aria-labelledby="course-sections-title">
+                      <div className="admin-course-section-heading">
+                        <div>
+                          <span className="admin-eyebrow">{selectedChapter.subcategory || "CHAPTER"}</span>
+                          <h2 id="course-sections-title">Sections <span className="admin-count">{selectedChapter.materials.length}</span></h2>
+                        </div>
+                        <button type="button" className="admin-button admin-button-quiet" onClick={() => setSelectedChapterId(null)}>← Back to chapters</button>
+                      </div>
+                      <div className="admin-course-section-grid">
+                        {selectedChapter.materials.map((item) => (
+                          <article className="admin-course-section-card" key={item.id}>
+                            <div className="admin-course-section-meta">
+                              <span className={`admin-type-badge ${item.type}`}>{item.type}</span>
+                              <span className={`admin-status-badge ${item.status === "published" ? "is-published" : ""}`}>{item.status || "draft"}</span>
+                            </div>
+                            <h3>{item.title}</h3>
+                            <p>{item.description || item.learning_objectives || "Learning section"}</p>
+                            <span className="admin-course-section-order">Section order: {item.display_order ?? 0}</span>
+                            <div className="admin-course-section-actions">
+                              <button type="button" className="admin-action-button" onClick={() => handleViewMaterial(item)}>View</button>
+                              <button type="button" className="admin-action-button" onClick={() => openEditRecord("material", item)}>Edit</button>
+                              <button type="button" className="admin-action-button" onClick={() => handlePublishStatus(item)}>{item.status === "published" ? "Unpublish" : "Publish"}</button>
+                              <button type="button" className="admin-action-button is-danger" onClick={() => handleDelete("material", item)}>Delete</button>
+                            </div>
+                          </article>
+                        ))}
+                      </div>
+                    </section>
+                  )}
+                </>
+              )}
             </section>
           )}
 
@@ -660,7 +780,16 @@ function AdminDashboard() {
         </div>
       </main>
 
-      {modal && <ManagementModal key={`${modal.entity}-${modal.record?.id || "new"}`} entity={modal.entity} record={modal.record} onClose={() => setModal(null)} onSave={handleSave} />}
+      {modal && <ManagementModal
+        key={`${modal.entity}-${modal.record?.id || "new"}`}
+        entity={modal.entity}
+        record={modal.record}
+        initialCategory={modal.initialCategory}
+        initialTopic={modal.initialTopic}
+        initialSubcategory={modal.initialSubcategory}
+        onClose={() => setModal(null)}
+        onSave={handleSave}
+      />}
       <MaterialPreview preview={preview} onClose={() => setPreview(null)} />
     </div>
   );
