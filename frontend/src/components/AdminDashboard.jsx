@@ -665,7 +665,7 @@ function AdminDashboard() {
             <section className="admin-management">
               <div className="admin-page-heading admin-heading-with-action">
                 <div>
-                  <span className="admin-eyebrow">COURSE MANAGEMENT · HINDI</span>
+                  <span className="admin-eyebrow">COURSE MANAGEMENT </span>
                   <h1>{selectedChapter ? selectedChapter.title : selectedCourse ? COURSE_CATEGORIES.find((course) => course.id === selectedCourse)?.label : selectedLanguage ? "Hindi courses" : "Course Management"} <span lang="hi">(हिंदी)</span></h1>
                   <p>{selectedChapter ? `Manage the sections in ${selectedChapter.title}.` : selectedCourse ? "Choose a chapter to view and manage its sections." : selectedLanguage ? "Choose Hindi Grammar or Literature to browse its chapters." : "Choose a language to manage its courses."}</p>
                 </div>
