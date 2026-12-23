@@ -62,6 +62,31 @@
     box-shadow: 0 0 0 3px rgba(22, 128, 77, 0.12);
 }
 
+.admin-password-field {
+    position: relative;
+}
+
+.admin-password-field input {
+    width: 100%;
+    padding-right: 60px;
+}
+
+.admin-login-card .admin-password-toggle {
+    position: absolute;
+    top: 1px;
+    right: 4px;
+    padding: 10px;
+    color: #16764a;
+    background: transparent;
+    border: 0;
+    font-size: 12px;
+}
+
+.admin-login-card .admin-password-toggle:hover:not(:disabled) {
+    color: #105b38;
+    background: transparent;
+}
+
 .admin-login-card button {
     padding: 13px;
     background: #16764a;

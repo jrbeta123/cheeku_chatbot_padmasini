@@ -199,12 +199,15 @@ function Login() {
                                 required
                             />
 
-                            <span
+                            <button
+                                type="button"
+                                className="password-toggle"
                                 onClick={() => setShowPassword(!showPassword)}
-                                title="Show or hide password"
+                                aria-label={showPassword ? "Hide password" : "Show password"}
+                                aria-pressed={showPassword}
                             >
-                                {showPassword ? "🙈" : "👁"}
-                            </span>
+                                {showPassword ? "Hide" : "Show"}
+                            </button>
                         </div>
 
                         <div className="forgot-link">

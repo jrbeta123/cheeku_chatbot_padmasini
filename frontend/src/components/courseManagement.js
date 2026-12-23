@@ -2,11 +2,11 @@ export const COURSE_CATEGORIES = [
   {
     id: "Grammar",
     label: "Hindi Grammar",
-    description: "Grammar lessons and learning resources",
+    description: "Hindi grammar lessons and learning resources",
   },
   {
     id: "Reading Comprehension",
-    label: "Reading Comprehension",
+    label: "Literature",
     description: "Anuchhed and Gadya reading lessons",
   },
 ];

@@ -665,6 +665,71 @@
   font-weight: 680;
 }
 
+.admin-language-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 17px;
+}
+
+.admin-language-card {
+  display: flex;
+  min-height: 225px;
+  flex-direction: column;
+  align-items: flex-start;
+  padding: 24px;
+  color: #fff;
+  background: #16764a;
+  border: 1px solid #105b38;
+  border-radius: 13px;
+  box-shadow: 0 8px 22px rgba(22, 118, 74, 0.16);
+  cursor: pointer;
+  font: inherit;
+  text-align: left;
+  transition: background 150ms ease, box-shadow 150ms ease, transform 150ms ease;
+}
+
+.admin-language-card:hover {
+  transform: translateY(-2px);
+  background: #105b38;
+  box-shadow: 0 12px 26px rgba(22, 118, 74, 0.22);
+}
+
+.admin-language-card:focus-visible {
+  outline: 3px solid rgba(44, 139, 86, 0.4);
+  outline-offset: 3px;
+}
+
+.admin-language-card-eyebrow {
+  color: #c7e7d3;
+  font-size: 10px;
+  font-weight: 750;
+  letter-spacing: 1.1px;
+}
+
+.admin-language-card > strong {
+  margin-top: 23px;
+  font-size: 25px;
+  font-weight: 700;
+}
+
+.admin-language-card-native {
+  margin-top: 2px;
+  color: #d4eddd;
+  font-size: 15px;
+}
+
+.admin-language-card-footer {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: auto;
+  padding-top: 18px;
+  color: #fff;
+  font-size: 12px;
+  font-weight: 650;
+}
+
 .admin-course-breadcrumb {
   display: flex;
   align-items: center;

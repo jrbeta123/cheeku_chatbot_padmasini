@@ -308,6 +308,7 @@ function AdminDashboard() {
   const [error, setError] = useState("");
   const [search, setSearch] = useState("");
   const [userDateFilter, setUserDateFilter] = useState("all");
+  const [selectedLanguage, setSelectedLanguage] = useState(false);
   const [selectedCourse, setSelectedCourse] = useState(null);
   const [selectedChapterId, setSelectedChapterId] = useState(null);
   const [modal, setModal] = useState(null);
@@ -406,6 +407,7 @@ function AdminDashboard() {
   const selectSection = async (nextSection) => {
     setSection(nextSection);
     setSearch("");
+    setSelectedLanguage(false);
     setSelectedCourse(null);
     setSelectedChapterId(null);
     setMobileNavOpen(false);
@@ -664,31 +666,48 @@ function AdminDashboard() {
               <div className="admin-page-heading admin-heading-with-action">
                 <div>
                   <span className="admin-eyebrow">COURSE MANAGEMENT · HINDI</span>
-                  <h1>{selectedCourse ? COURSE_CATEGORIES.find((course) => course.id === selectedCourse)?.label : "Hindi courses"} <span lang="hi">(हिंदी)</span></h1>
-                  <p>{selectedChapter ? `Manage the sections in ${selectedChapter.title}.` : selectedCourse ? "Choose a chapter to view and manage its sections." : "Choose a course to browse its chapters and sections."}</p>
+                  <h1>{selectedChapter ? selectedChapter.title : selectedCourse ? COURSE_CATEGORIES.find((course) => course.id === selectedCourse)?.label : selectedLanguage ? "Hindi courses" : "Course Management"} <span lang="hi">(हिंदी)</span></h1>
+                  <p>{selectedChapter ? `Manage the sections in ${selectedChapter.title}.` : selectedCourse ? "Choose a chapter to view and manage its sections." : selectedLanguage ? "Choose Hindi Grammar or Literature to browse its chapters." : "Choose a language to manage its courses."}</p>
                 </div>
-                <button type="button" className="admin-button admin-button-primary" onClick={() => openNewRecord("material")}>＋ Add course material</button>
+                {(selectedCourse || selectedChapter) && <button type="button" className="admin-button admin-button-primary" onClick={() => openNewRecord("material")}>＋ Add course material</button>}
               </div>
               <div className="admin-course-toolbar">
                 {selectedCourse ? (
                   <nav className="admin-course-breadcrumb" aria-label="Course navigation">
-                    <button type="button" onClick={() => { setSelectedCourse(null); setSelectedChapterId(null); }}>All courses</button>
+                    <button type="button" onClick={() => { setSelectedLanguage(false); setSelectedCourse(null); setSelectedChapterId(null); }}>Languages</button>
                     <span aria-hidden="true">/</span>
-                    {!selectedChapter ? <strong>{COURSE_CATEGORIES.find((course) => course.id === selectedCourse)?.label}</strong> : (
+                    {!selectedChapter ? <><button type="button" onClick={() => { setSelectedCourse(null); setSelectedChapterId(null); }}>Hindi</button><span aria-hidden="true">/</span><strong>{COURSE_CATEGORIES.find((course) => course.id === selectedCourse)?.label}</strong></> : (
                       <>
+                        <button type="button" onClick={() => { setSelectedCourse(null); setSelectedChapterId(null); }}>Hindi</button>
+                        <span aria-hidden="true">/</span>
                         <button type="button" onClick={() => setSelectedChapterId(null)}>{COURSE_CATEGORIES.find((course) => course.id === selectedCourse)?.label}</button>
                         <span aria-hidden="true">/</span>
                         <strong>{selectedChapter.title}</strong>
                       </>
                     )}
                   </nav>
-                ) : <h2>Courses <span className="admin-count">{COURSE_CATEGORIES.length}</span></h2>}
+                ) : <h2>{selectedLanguage ? "Hindi courses" : "Languages"} <span className="admin-count">{selectedLanguage ? COURSE_CATEGORIES.length : 1}</span></h2>}
                 <input className="admin-search" type="search" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search course materials" aria-label="Search course materials" />
               </div>
 
               {loading ? <p className="admin-empty">Loading learning materials…</p> : (
                 <>
-                  {!selectedCourse && (
+                  {!selectedLanguage && (
+                    <div className="admin-language-grid">
+                      <button
+                        type="button"
+                        className="admin-language-card"
+                        onClick={() => setSelectedLanguage(true)}
+                      >
+                        <span className="admin-language-card-eyebrow">AVAILABLE LANGUAGE</span>
+                        <strong>Hindi</strong>
+                        <span className="admin-language-card-native" lang="hi">हिंदी</span>
+                        <span className="admin-language-card-footer">Open Hindi courses <span aria-hidden="true">→</span></span>
+                      </button>
+                    </div>
+                  )}
+
+                  {selectedLanguage && !selectedCourse && (
                     <div className="admin-course-grid">
                       {COURSE_CATEGORIES.map((course) => {
                         const courseMaterials = visibleMaterials.filter((item) => item.main_category === course.id);

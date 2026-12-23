@@ -45,15 +45,35 @@
     position: relative;
 }
 
-.password-field span {
+.password-field .password-toggle {
     position: absolute;
-    right: 12px;
-    top: 12px;
+    top: 3px;
+    right: 5px;
+    width: auto;
+    margin: 0;
+    padding: 8px;
+    color: #2563eb;
+    background: transparent;
+    border: 0;
+    border-radius: 0;
     cursor: pointer;
+    font: inherit;
+    font-size: 12px;
+    font-weight: 600;
+}
+
+.password-field .password-toggle:hover {
+    color: #1d4ed8;
+    background: transparent;
+}
+
+.password-field .password-toggle:focus-visible {
+    outline: 2px solid #2563eb;
+    outline-offset: 1px;
 }
 
 .password-field input {
-    padding-right: 40px;
+    padding-right: 58px;
 }
 
 .login-box button {
