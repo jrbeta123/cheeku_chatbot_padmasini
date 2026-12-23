@@ -311,6 +311,7 @@ function AdminDashboard() {
   const [selectedLanguage, setSelectedLanguage] = useState(false);
   const [selectedCourse, setSelectedCourse] = useState(null);
   const [selectedChapterId, setSelectedChapterId] = useState(null);
+  const [difficultyFilter, setDifficultyFilter] = useState("All");
   const [modal, setModal] = useState(null);
   const [preview, setPreview] = useState(null);
 
@@ -399,10 +400,16 @@ function AdminDashboard() {
   }, [admins, search]);
 
   const courseChapters = useMemo(
-    () => selectedCourse ? groupMaterialsByChapter(visibleMaterials, selectedCourse) : [],
-    [visibleMaterials, selectedCourse],
+    () => selectedCourse ? groupMaterialsByChapter(materials, selectedCourse) : [],
+    [materials, selectedCourse],
   );
   const selectedChapter = courseChapters.find((chapter) => chapter.id === selectedChapterId);
+  const matchingMaterialIds = new Set(visibleMaterials.map((item) => item.id));
+  const workspaceMaterials = (selectedChapter
+    ? selectedChapter.materials
+    : courseChapters.flatMap((chapter) => chapter.materials)
+  ).filter((item) => matchingMaterialIds.has(item.id)
+    && (difficultyFilter === "All" || item.difficulty === difficultyFilter));
 
   const selectSection = async (nextSection) => {
     setSection(nextSection);
@@ -410,6 +417,7 @@ function AdminDashboard() {
     setSelectedLanguage(false);
     setSelectedCourse(null);
     setSelectedChapterId(null);
+    setDifficultyFilter("All");
     setMobileNavOpen(false);
     if (["users", "materials", "admins"].includes(nextSection)) {
       setLoading(true);
@@ -662,123 +670,151 @@ function AdminDashboard() {
           )}
 
           {section === "materials" && (
-            <section className="admin-management">
-              <div className="admin-page-heading admin-heading-with-action">
-                <div>
-                  <span className="admin-eyebrow">COURSE MANAGEMENT </span>
-                  <h1>{selectedChapter ? selectedChapter.title : selectedCourse ? COURSE_CATEGORIES.find((course) => course.id === selectedCourse)?.label : selectedLanguage ? "Hindi courses" : "Course Management"} </h1>
-                  <p>{selectedChapter ? `Manage the sections in ${selectedChapter.title}.` : selectedCourse ? "Choose a chapter to view and manage its sections." : selectedLanguage ? "Choose Hindi Grammar or Literature to browse its chapters." : "Choose a language to manage its courses."}</p>
-                </div>
-                {(selectedCourse || selectedChapter) && <button type="button" className="admin-button admin-button-primary" onClick={() => openNewRecord("material")}>＋ Add course material</button>}
-              </div>
-              <div className="admin-course-toolbar">
-                {selectedCourse ? (
-                  <nav className="admin-course-breadcrumb" aria-label="Course navigation">
-                    <button type="button" onClick={() => { setSelectedLanguage(false); setSelectedCourse(null); setSelectedChapterId(null); }}>Languages</button>
-                    <span aria-hidden="true">/</span>
-                    {!selectedChapter ? <><button type="button" onClick={() => { setSelectedCourse(null); setSelectedChapterId(null); }}>Hindi</button><span aria-hidden="true">/</span><strong>{COURSE_CATEGORIES.find((course) => course.id === selectedCourse)?.label}</strong></> : (
-                      <>
-                        <button type="button" onClick={() => { setSelectedCourse(null); setSelectedChapterId(null); }}>Hindi</button>
-                        <span aria-hidden="true">/</span>
-                        <button type="button" onClick={() => setSelectedChapterId(null)}>{COURSE_CATEGORIES.find((course) => course.id === selectedCourse)?.label}</button>
-                        <span aria-hidden="true">/</span>
-                        <strong>{selectedChapter.title}</strong>
-                      </>
-                    )}
-                  </nav>
-                ) : <h2>{selectedLanguage ? "Hindi courses" : "Languages"} <span className="admin-count">{selectedLanguage ? COURSE_CATEGORIES.length : 1}</span></h2>}
-                <input className="admin-search" type="search" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search course materials" aria-label="Search course materials" />
-              </div>
-
-              {loading ? <p className="admin-empty">Loading learning materials…</p> : (
-                <>
-                  {!selectedLanguage && (
-                    <div className="admin-language-grid">
+            <section className={`admin-management ${selectedCourse ? "is-course-workspace" : ""}`}>
+              {selectedCourse ? (
+                <div className="admin-subject-workspace">
+                  <aside className="admin-subject-sidebar">
+                    <button
+                      type="button"
+                      className="admin-subject-back"
+                      onClick={() => { setSelectedCourse(null); setSelectedChapterId(null); setDifficultyFilter("All"); setSearch(""); }}
+                    >
+                      ← Hindi courses
+                    </button>
+                    <h2>Topics</h2>
+                    <nav aria-label={`${COURSE_CATEGORIES.find((course) => course.id === selectedCourse)?.label} topics`}>
                       <button
                         type="button"
-                        className="admin-language-card"
-                        onClick={() => setSelectedLanguage(true)}
+                        className={`admin-subject-nav-item ${selectedChapterId === null ? "is-active" : ""}`}
+                        onClick={() => setSelectedChapterId(null)}
                       >
-                        <span className="admin-language-card-eyebrow">AVAILABLE LANGUAGE</span>
-                        <strong>Hindi</strong>
-                        <span className="admin-language-card-native" lang="hi">हिंदी</span>
-                        <span className="admin-language-card-footer">Open Hindi courses <span aria-hidden="true">→</span></span>
+                        <span className="admin-subject-nav-icon" aria-hidden="true">▤</span>
+                        <span>All topics</span>
                       </button>
-                    </div>
-                  )}
-
-                  {selectedLanguage && !selectedCourse && (
-                    <div className="admin-course-grid">
-                      {COURSE_CATEGORIES.map((course) => {
-                        const courseMaterials = visibleMaterials.filter((item) => item.main_category === course.id);
-                        const chapterCount = groupMaterialsByChapter(courseMaterials, course.id).length;
-                        return (
-                          <button
-                            type="button"
-                            className="admin-course-card"
-                            key={course.id}
-                            onClick={() => { setSelectedCourse(course.id); setSelectedChapterId(null); }}
-                          >
-                            <span className="admin-course-card-icon" aria-hidden="true">{course.id === "Grammar" ? "Aa" : "文"}</span>
-                            <span className="admin-eyebrow">HINDI COURSE</span>
-                            <strong>{course.label}</strong>
-                            <span className="admin-course-card-description">{course.description}</span>
-                            <span className="admin-course-card-footer">{chapterCount} chapters <span aria-hidden="true">→</span></span>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  )}
-
-                  {selectedCourse && !selectedChapter && (
-                    <div className="admin-course-grid">
                       {courseChapters.map((chapter) => (
                         <button
                           type="button"
-                          className="admin-course-card admin-chapter-card"
+                          className={`admin-subject-nav-item ${selectedChapterId === chapter.id ? "is-active" : ""}`}
                           key={chapter.id}
                           onClick={() => setSelectedChapterId(chapter.id)}
                         >
-                          <span className="admin-course-card-icon" aria-hidden="true">▤</span>
-                          {chapter.subcategory && <span className="admin-eyebrow">{chapter.subcategory}</span>}
-                          <strong>{chapter.title}</strong>
-                          <span className="admin-course-card-description">{chapter.materials.length} sections</span>
-                          <span className="admin-course-card-footer">Open chapter <span aria-hidden="true">→</span></span>
+                          <span className="admin-subject-nav-icon" aria-hidden="true">▤</span>
+                          <span>{chapter.title}</span>
                         </button>
                       ))}
-                      {courseChapters.length === 0 && <p className="admin-empty">No chapters found for this course.</p>}
-                    </div>
-                  )}
+                      {!loading && courseChapters.length === 0 && <p className="admin-subject-empty">No topics available.</p>}
+                    </nav>
+                  </aside>
 
-                  {selectedCourse && selectedChapter && (
-                    <section className="admin-course-sections" aria-labelledby="course-sections-title">
-                      <div className="admin-course-section-heading">
-                        <div>
-                          <span className="admin-eyebrow">{selectedChapter.subcategory || "CHAPTER"}</span>
-                          <h2 id="course-sections-title">Sections <span className="admin-count">{selectedChapter.materials.length}</span></h2>
-                        </div>
-                        <button type="button" className="admin-button admin-button-quiet" onClick={() => setSelectedChapterId(null)}>← Back to chapters</button>
+                  <div className="admin-subject-content">
+                    <div className="admin-subject-heading">
+                      <div>
+                        <p>Selected: <strong>{COURSE_CATEGORIES.find((course) => course.id === selectedCourse)?.label}</strong></p>
+                        <h1>{selectedChapter?.title || "All topics"}</h1>
+                        {selectedChapter?.subcategory && <span>{selectedChapter.subcategory}</span>}
                       </div>
-                      <div className="admin-course-section-grid">
-                        {selectedChapter.materials.map((item) => (
-                          <article className="admin-course-section-card" key={item.id}>
-                            <div className="admin-course-section-meta">
-                              <span className={`admin-type-badge ${item.type}`}>{item.type}</span>
-                              <span className={`admin-status-badge ${item.status === "published" ? "is-published" : ""}`}>{item.status || "draft"}</span>
+                      <button type="button" className="admin-button admin-button-primary" onClick={() => openNewRecord("material")}>＋ Add course material</button>
+                    </div>
+
+                    <div className="admin-subject-controls">
+                      <label>
+                        Difficulty
+                        <select value={difficultyFilter} onChange={(event) => setDifficultyFilter(event.target.value)}>
+                          <option value="All">All levels</option>
+                          <option value="Beginner">Beginner</option>
+                          <option value="Intermediate">Intermediate</option>
+                          <option value="Advanced">Advanced</option>
+                        </select>
+                      </label>
+                      <input className="admin-search" type="search" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search course materials" aria-label="Search course materials" />
+                    </div>
+
+                    {loading ? <p className="admin-empty">Loading learning materials…</p> : workspaceMaterials.length === 0 ? (
+                      <p className="admin-empty">{selectedChapter ? "No materials match this selection." : "No learning materials are available in this course."}</p>
+                    ) : (
+                      <div className="admin-subject-material-list">
+                        {workspaceMaterials.map((item) => (
+                          <article className="admin-subject-material" key={item.id}>
+                            <div className="admin-subject-material-heading">
+                              <div>
+                                {!selectedChapter && <span className="admin-subject-material-topic">{item.topic || item.chapter || "Untitled topic"}</span>}
+                                <h2>{item.title}</h2>
+                              </div>
+                              <div className="admin-course-section-meta">
+                                <span className={`admin-type-badge ${item.type}`}>{item.type}</span>
+                                <span className={`admin-status-badge ${item.status === "published" ? "is-published" : ""}`}>{item.status || "draft"}</span>
+                              </div>
                             </div>
-                            <h3>{item.title}</h3>
                             <p>{item.description || item.learning_objectives || "Learning section"}</p>
-                            <span className="admin-course-section-order">Section order: {item.display_order ?? 0}</span>
-                            <div className="admin-course-section-actions">
-                              <button type="button" className="admin-action-button" onClick={() => handleViewMaterial(item)}>View</button>
-                              <button type="button" className="admin-action-button" onClick={() => openEditRecord("material", item)}>Edit</button>
-                              <button type="button" className="admin-action-button" onClick={() => handlePublishStatus(item)}>{item.status === "published" ? "Unpublish" : "Publish"}</button>
-                              <button type="button" className="admin-action-button is-danger" onClick={() => handleDelete("material", item)}>Delete</button>
+                            <div className="admin-subject-material-footer">
+                              <span>{item.difficulty || "Unspecified difficulty"} · Section order: {item.display_order ?? 0}</span>
+                              <div className="admin-course-section-actions">
+                                <button type="button" className="admin-action-button" onClick={() => handleViewMaterial(item)}>View</button>
+                                <button type="button" className="admin-action-button" onClick={() => openEditRecord("material", item)}>Edit</button>
+                                <button type="button" className="admin-action-button" onClick={() => handlePublishStatus(item)}>{item.status === "published" ? "Unpublish" : "Publish"}</button>
+                                <button type="button" className="admin-action-button is-danger" onClick={() => handleDelete("material", item)}>Delete</button>
+                              </div>
                             </div>
                           </article>
                         ))}
                       </div>
-                    </section>
+                    )}
+                  </div>
+                </div>
+              ) : (
+                <>
+                  <div className="admin-page-heading">
+                    <div>
+                      <span className="admin-eyebrow">COURSE MANAGEMENT</span>
+                      <h1>{selectedLanguage ? "Hindi courses" : "Course Management"}</h1>
+                      <p>{selectedLanguage ? "Choose Hindi Grammar or Literature to browse its topics." : "Choose a language to manage its courses."}</p>
+                    </div>
+                  </div>
+                  <div className="admin-course-toolbar">
+                    <h2>{selectedLanguage ? "Hindi courses" : "Languages"} <span className="admin-count">{selectedLanguage ? COURSE_CATEGORIES.length : 1}</span></h2>
+                    <input className="admin-search" type="search" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search course materials" aria-label="Search course materials" />
+                  </div>
+
+                  {loading ? <p className="admin-empty">Loading learning materials…</p> : (
+                    <>
+                      {!selectedLanguage && (
+                        <div className="admin-language-grid">
+                          <button
+                            type="button"
+                            className="admin-language-card"
+                            onClick={() => setSelectedLanguage(true)}
+                          >
+                            <span className="admin-language-card-eyebrow">AVAILABLE LANGUAGE</span>
+                            <strong>Hindi</strong>
+                            <span className="admin-language-card-native" lang="hi">हिंदी</span>
+                            <span className="admin-language-card-footer">Open Hindi courses <span aria-hidden="true">→</span></span>
+                          </button>
+                        </div>
+                      )}
+
+                      {selectedLanguage && (
+                        <div className="admin-course-grid">
+                          {COURSE_CATEGORIES.map((course) => {
+                            const courseMaterials = visibleMaterials.filter((item) => item.main_category === course.id);
+                            const chapterCount = groupMaterialsByChapter(courseMaterials, course.id).length;
+                            return (
+                              <button
+                                type="button"
+                                className="admin-course-card"
+                                key={course.id}
+                                onClick={() => { setSelectedCourse(course.id); setSelectedChapterId(null); setDifficultyFilter("All"); setSearch(""); }}
+                              >
+                                <span className="admin-course-card-icon" aria-hidden="true">{course.id === "Grammar" ? "Aa" : "文"}</span>
+                                <span className="admin-eyebrow">HINDI COURSE</span>
+                                <strong>{course.label}</strong>
+                                <span className="admin-course-card-description">{course.description}</span>
+                                <span className="admin-course-card-footer">{chapterCount} topics <span aria-hidden="true">→</span></span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </>
                   )}
                 </>
               )}
