@@ -14,6 +14,7 @@ function Header() {
         <a href="#home">Home</a>
         <a href="#chat">Chat</a>
         <a href="/courses">Courses</a>
+        <a href="/teachers">Teachers</a>
         <a href="#about">About</a>
 
         <a onClick={handleLogout}>

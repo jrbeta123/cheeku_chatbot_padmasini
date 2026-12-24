@@ -12,6 +12,7 @@ import AdminLogin from "./components/AdminLogin";
 import AdminDashboard from "./components/AdminDashboard";
 import ProtectedAdminRoute from "./components/ProtectedAdminRoute";
 import CourseLibrary from "./components/CourseLibrary";
+import TeachersDirectory from "./components/TeachersDirectory";
 
 import "./App.css";
 
@@ -37,6 +38,11 @@ function App() {
             <Route
                 path="/courses"
                 element={<CourseLibrary />}
+            />
+
+            <Route
+                path="/teachers"
+                element={<TeachersDirectory />}
             />
 
 

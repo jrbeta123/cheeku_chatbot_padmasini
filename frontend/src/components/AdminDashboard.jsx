@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import Chatbot from "./Chatbot";
 import { adminRequest, adminRequestBlob } from "./adminApi";
@@ -9,8 +9,50 @@ const SECTIONS = [
   { id: "overview", label: "Overview", icon: "▦" },
   { id: "users", label: "Users", icon: "♙" },
   { id: "materials", label: "Course Management", icon: "▧" },
+  { id: "teachers", label: "Teachers", icon: "♧" },
+  { id: "access", label: "Access Control", icon: "⌘" },
   { id: "admins", label: "Administrators", icon: "♧" },
   { id: "chatbot", label: "Cheeku Chatbot", icon: "✦" },
+];
+
+const PERMISSIONS = [
+  { id: "chat.use", label: "Use Cheeku chat", description: "Send messages to the chatbot." },
+  { id: "chat.history", label: "View chat history", description: "Read saved conversations." },
+  { id: "materials.view", label: "View learning materials", description: "Browse published lessons." },
+  { id: "materials.upload", label: "Upload materials", description: "Add or update course resources." },
+  { id: "subjects.manage", label: "Manage subjects", description: "Create and organize subjects." },
+  { id: "teachers.view", label: "View teacher directory", description: "Browse active teacher profiles." },
+  { id: "teachers.edit", label: "Edit teacher profiles", description: "Update language-teacher profiles." },
+  { id: "users.view", label: "View users", description: "Access learner account details." },
+  { id: "reports.export", label: "Export reports", description: "Download platform reports." },
+];
+
+const ACCESS_PRESETS = {
+  "Read-Only Learner": {
+    "chat.use": false, "chat.history": true, "materials.view": true, "materials.upload": false,
+    "subjects.manage": false, "teachers.view": true, "teachers.edit": false, "users.view": false,
+    "reports.export": false,
+  },
+  "Standard User": {
+    "chat.use": true, "chat.history": true, "materials.view": true, "materials.upload": false,
+    "subjects.manage": false, "teachers.view": true, "teachers.edit": false, "users.view": false,
+    "reports.export": false,
+  },
+  "Language Instructor": {
+    "chat.use": true, "chat.history": true, "materials.view": true, "materials.upload": true,
+    "subjects.manage": false, "teachers.view": true, "teachers.edit": false, "users.view": false,
+    "reports.export": false,
+  },
+  "Content Moderator": {
+    "chat.use": true, "chat.history": true, "materials.view": true, "materials.upload": true,
+    "subjects.manage": true, "teachers.view": true, "teachers.edit": true, "users.view": true,
+    "reports.export": true,
+  },
+};
+const TEACHING_LANGUAGES = [
+  "Arabic", "Bengali", "Chinese", "English", "French", "German", "Hindi",
+  "Italian", "Japanese", "Korean", "Marathi", "Portuguese", "Russian",
+  "Spanish", "Tamil", "Telugu", "Urdu", "Other",
 ];
 
 const EMPTY_STATS = {
@@ -49,6 +91,47 @@ function formatDate(value) {
     : date.toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
 }
 
+function useDialogAccessibility(onClose, enabled = true) {
+  const dialogRef = useRef(null);
+  const onCloseRef = useRef(onClose);
+  useEffect(() => {
+    onCloseRef.current = onClose;
+  });
+  useEffect(() => {
+    if (!enabled) return undefined;
+    const dialog = dialogRef.current;
+    const previousFocus = document.activeElement;
+    const focusable = () => dialog?.querySelectorAll(
+      'button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [href], [tabindex]:not([tabindex="-1"])',
+    ) || [];
+    focusable()[0]?.focus();
+    const handleKeyDown = (event) => {
+      if (event.key === "Escape") {
+        onCloseRef.current();
+        return;
+      }
+      if (event.key !== "Tab") return;
+      const items = focusable();
+      if (!items.length) return;
+      const first = items[0];
+      const last = items[items.length - 1];
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
+      }
+    };
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("keydown", handleKeyDown);
+      if (previousFocus instanceof HTMLElement) previousFocus.focus();
+    };
+  }, [enabled]);
+  return dialogRef;
+}
+
 function ManagementModal({
   entity,
   record,
@@ -74,11 +157,28 @@ function ManagementModal({
     reference_material: record?.reference_material || "",
     status: record?.status || "draft",
     username: record?.username || "",
+    email: record?.email || "",
+    phone_number: record?.phone_number || "",
     old_password: "",
     password: "",
+    full_name: record?.full_name || "",
+    display_name: record?.display_name || "",
+    handle: record?.handle || "",
+    avatar_url: record?.avatar_url || "",
+    bio: record?.bio || "",
+    languages_taught: record?.languages_taught?.length
+      ? record.languages_taught.map((item) => ({ ...item }))
+      : [{ language: "", proficiency: "B1" }],
+    credentials: Array.isArray(record?.credentials) ? record.credentials.join(", ") : "",
+    years_experience: record?.years_experience ?? 0,
+    specializations: Array.isArray(record?.specializations) ? record.specializations.join(", ") : "",
+    availability: Array.isArray(record?.availability) ? record.availability.join(", ") : "",
+    timezone: record?.timezone || "UTC",
+    hourly_rate: record?.hourly_rate ?? "",
   }));
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  const dialogRef = useDialogAccessibility(onClose);
 
   const update = (field) => (event) => {
     setForm((current) => ({ ...current, [field]: event.target.value }));
@@ -90,6 +190,7 @@ function ManagementModal({
     user: "User details",
     material: isEdit ? "Edit course material" : "Add course material",
     admin: isEdit ? "Edit administrator" : "Add administrator",
+    teacher: isEdit ? "Edit teacher profile" : "Create teacher profile",
   }[entity];
 
   const handleSubmit = async (event) => {
@@ -110,7 +211,7 @@ function ManagementModal({
     <div className="admin-modal-backdrop" onMouseDown={(event) => {
       if (event.target === event.currentTarget) onClose();
     }}>
-      <section className="admin-modal" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+      <section ref={dialogRef} className="admin-modal" role="dialog" aria-modal="true" aria-labelledby="modal-title" tabIndex="-1">
         <header className="admin-modal-header">
           <div>
             <span className="admin-eyebrow">{isEdit ? "UPDATE RECORD" : "NEW RECORD"}</span>
@@ -221,6 +322,14 @@ function ManagementModal({
               <label>Username
                 <input value={form.username} onChange={update("username")} minLength={3} maxLength={80} autoComplete="off" required />
               </label>
+              <div className="admin-form-row">
+                <label>Email
+                  <input type="email" value={form.email} onChange={update("email")} maxLength={254} autoComplete="email" />
+                </label>
+                <label>Phone number
+                  <input type="tel" value={form.phone_number} onChange={update("phone_number")} maxLength={30} pattern="[+()0-9.\\-\\s]*" autoComplete="tel" />
+                </label>
+              </div>
               {isEditingSelf && (
                 <label>Old password (required to set a new password)
                   <input
@@ -247,6 +356,120 @@ function ManagementModal({
             </>
           )}
 
+          {entity === "teacher" && (
+            <>
+              <div className="admin-form-row">
+                <label>Full name
+                  <input value={form.full_name} onChange={update("full_name")} maxLength={120} autoComplete="name" required />
+                </label>
+                <label>Display name
+                  <input value={form.display_name} onChange={update("display_name")} maxLength={80} />
+                </label>
+              </div>
+              <div className="admin-form-row">
+                <label>Email
+                  <input type="email" value={form.email} onChange={update("email")} maxLength={254} required />
+                </label>
+                <label>Public handle
+                  <input value={form.handle} onChange={update("handle")} maxLength={80} placeholder="Generated from display name if blank" />
+                </label>
+              </div>
+              <label>Profile photo / avatar URL
+                <input type="url" value={form.avatar_url} onChange={update("avatar_url")} maxLength={1000} placeholder="https://…" />
+              </label>
+              <label>Bio
+                <textarea value={form.bio} onChange={update("bio")} rows="4" maxLength={3000} />
+              </label>
+              <fieldset className="admin-language-fields">
+                <legend>Languages taught and proficiency</legend>
+                {form.languages_taught.map((language, index) => (
+                  <div className="admin-form-row" key={`language-${index}`}>
+                    <label>Language
+                      <select
+                        value={language.language}
+                        onChange={(event) => setForm((current) => ({
+                          ...current,
+                          languages_taught: current.languages_taught.map((item, itemIndex) => (
+                            itemIndex === index ? { ...item, language: event.target.value } : item
+                          )),
+                        }))}
+                        required
+                      >
+                        <option value="">Select a language</option>
+                        {[...new Set([...TEACHING_LANGUAGES, language.language].filter(Boolean))].map((name) => <option key={name} value={name}>{name}</option>)}
+                      </select>
+                    </label>
+                    <label>CEFR / proficiency
+                      <select
+                        value={language.proficiency}
+                        onChange={(event) => setForm((current) => ({
+                          ...current,
+                          languages_taught: current.languages_taught.map((item, itemIndex) => (
+                            itemIndex === index ? { ...item, proficiency: event.target.value } : item
+                          )),
+                        }))}
+                      >
+                        {["A1", "A2", "B1", "B2", "C1", "C2", "Native"].map((level) => <option key={level}>{level}</option>)}
+                      </select>
+                    </label>
+                    {form.languages_taught.length > 1 && (
+                      <button
+                        type="button"
+                        className="admin-action-button is-danger"
+                        onClick={() => setForm((current) => ({
+                          ...current,
+                          languages_taught: current.languages_taught.filter((_, itemIndex) => itemIndex !== index),
+                        }))}
+                        aria-label={`Remove language ${index + 1}`}
+                      >
+                        Remove
+                      </button>
+                    )}
+                  </div>
+                ))}
+                <button
+                  type="button"
+                  className="admin-action-button"
+                  onClick={() => setForm((current) => ({
+                    ...current,
+                    languages_taught: [...current.languages_taught, { language: "", proficiency: "B1" }],
+                  }))}
+                >
+                  ＋ Add another language
+                </button>
+              </fieldset>
+              <label>Teaching credentials / certifications
+                <input value={form.credentials} onChange={update("credentials")} placeholder="TEFL, TESOL, CELTA, DELE, JLPT" />
+              </label>
+              <div className="admin-form-row">
+                <label>Years of experience
+                  <input type="number" min="0" max="80" step="1" value={form.years_experience} onChange={update("years_experience")} />
+                </label>
+                <label>Specializations
+                  <input value={form.specializations} onChange={update("specializations")} placeholder="Conversation, grammar, exam prep" />
+                </label>
+              </div>
+              <label>Availability slots
+                <input value={form.availability} onChange={update("availability")} placeholder="Mon 09:00-12:00, Wed 14:00-17:00" />
+              </label>
+              <div className="admin-form-row">
+                <label>Timezone
+                  <input value={form.timezone} onChange={update("timezone")} maxLength={80} required />
+                </label>
+                <label>Hourly / session rate (optional)
+                  <input type="number" min="0" step="0.01" value={form.hourly_rate} onChange={update("hourly_rate")} />
+                </label>
+              </div>
+              <label>Profile status
+                <select value={form.status} onChange={update("status")}>
+                  <option value="pending">Pending</option>
+                  <option value="active">Active</option>
+                  <option value="suspended">Suspended</option>
+                </select>
+              </label>
+            </>
+          )}
+
           {error && <div className="admin-alert admin-alert-error" role="alert">{error}</div>}
           <footer className="admin-modal-actions">
             <button type="button" className="admin-button admin-button-quiet" onClick={onClose}>Close</button>
@@ -263,6 +486,7 @@ function ManagementModal({
 }
 
 function MaterialPreview({ preview, onClose }) {
+  const dialogRef = useDialogAccessibility(onClose, Boolean(preview));
   if (!preview) return null;
   const { item, url, loading, error } = preview;
 
@@ -270,7 +494,7 @@ function MaterialPreview({ preview, onClose }) {
     <div className="admin-modal-backdrop" onMouseDown={(event) => {
       if (event.target === event.currentTarget) onClose();
     }}>
-      <section className="admin-modal admin-preview-modal" role="dialog" aria-modal="true" aria-labelledby="preview-title">
+      <section ref={dialogRef} className="admin-modal admin-preview-modal" role="dialog" aria-modal="true" aria-labelledby="preview-title" tabIndex="-1">
         <header className="admin-modal-header">
           <div>
             <span className="admin-eyebrow">{item.language} · {item.main_category}{item.subcategory ? ` / ${item.subcategory}` : ""} · {item.topic || item.chapter}</span>
@@ -279,7 +503,7 @@ function MaterialPreview({ preview, onClose }) {
           <button type="button" className="admin-icon-button" onClick={onClose} aria-label="Close preview">×</button>
         </header>
         <div className="admin-preview-content">
-          {loading && <p className="admin-muted">Loading material…</p>}
+          {loading && <p className="admin-muted admin-loading-skeleton" role="status">Loading material…</p>}
           {error && <p className="admin-alert admin-alert-error">{error}</p>}
           {!loading && !error && item.type === "text" && <p className="admin-material-text">{item.content}</p>}
           {!loading && !error && item.type === "rich_text" && (
@@ -288,6 +512,40 @@ function MaterialPreview({ preview, onClose }) {
           {!loading && !error && url && item.type === "image" && <img src={url} alt={item.title} />}
           {!loading && !error && url && item.type === "video" && <video src={url} controls />}
           {!loading && !error && url && item.type === "pdf" && <iframe src={url} title={item.title} />}
+        </div>
+      </section>
+    </div>
+  );
+}
+
+function TeacherPreview({ teacher, onClose }) {
+  const dialogRef = useDialogAccessibility(onClose, Boolean(teacher));
+  if (!teacher) return null;
+  return (
+    <div className="admin-modal-backdrop" onMouseDown={(event) => {
+      if (event.target === event.currentTarget) onClose();
+    }}>
+      <section ref={dialogRef} className="admin-modal admin-teacher-preview" role="dialog" aria-modal="true" aria-labelledby="teacher-preview-title" tabIndex="-1">
+        <header className="admin-modal-header">
+          <div>
+            <span className="admin-eyebrow">LANGUAGE TEACHER · {teacher.status}</span>
+            <h2 id="teacher-preview-title">{teacher.display_name || teacher.full_name}</h2>
+          </div>
+          <button type="button" className="admin-icon-button" onClick={onClose} aria-label="Close teacher profile">×</button>
+        </header>
+        <div className="admin-teacher-preview-content">
+          {teacher.avatar_url ? <img src={teacher.avatar_url} alt="" /> : <span className="admin-teacher-avatar" aria-hidden="true">{(teacher.display_name || teacher.full_name).slice(0, 1)}</span>}
+          <p>{teacher.bio || "No biography added."}</p>
+          <div className="admin-detail-list">
+            <div><span>Full name</span><strong>{teacher.full_name || "—"}</strong></div>
+            <div><span>Email</span><strong>{teacher.email || "—"}</strong></div>
+            <div><span>Languages</span><strong>{teacher.languages_taught?.map((item) => `${item.language} (${item.proficiency})`).join(", ") || "—"}</strong></div>
+            <div><span>Credentials</span><strong>{teacher.credentials?.join(", ") || "—"}</strong></div>
+            <div><span>Experience</span><strong>{teacher.years_experience ?? 0} years</strong></div>
+            <div><span>Specializations</span><strong>{teacher.specializations?.join(", ") || "—"}</strong></div>
+            <div><span>Availability</span><strong>{teacher.availability?.join(", ") || "—"} · {teacher.timezone || "UTC"}</strong></div>
+            <div><span>Rate</span><strong>{teacher.hourly_rate == null ? "—" : teacher.hourly_rate}</strong></div>
+          </div>
         </div>
       </section>
     </div>
@@ -304,6 +562,7 @@ function AdminDashboard() {
   const [users, setUsers] = useState([]);
   const [materials, setMaterials] = useState([]);
   const [admins, setAdmins] = useState([]);
+  const [teachers, setTeachers] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [search, setSearch] = useState("");
@@ -314,6 +573,27 @@ function AdminDashboard() {
   const [difficultyFilter, setDifficultyFilter] = useState("All");
   const [modal, setModal] = useState(null);
   const [preview, setPreview] = useState(null);
+  const [teacherPreview, setTeacherPreview] = useState(null);
+  const [accessSubjectType, setAccessSubjectType] = useState("user");
+  const [accessSubjectId, setAccessSubjectId] = useState("");
+  const [accessPermissions, setAccessPermissions] = useState({});
+  const [accessTemplate, setAccessTemplate] = useState("");
+  const [accessNotice, setAccessNotice] = useState("");
+
+  const loadAccessControl = useCallback(async (subjectType, subjectId) => {
+    if (!subjectId) {
+      setAccessPermissions({});
+      setAccessTemplate("");
+      return;
+    }
+    const data = await adminRequest(
+      `/access-control?subject_type=${encodeURIComponent(subjectType)}&subject_id=${encodeURIComponent(subjectId)}`,
+    );
+    const base = ACCESS_PRESETS[data.template]
+      || ACCESS_PRESETS[subjectType === "teacher" ? "Language Instructor" : "Standard User"];
+    setAccessPermissions({ ...base, ...(data.permissions || {}) });
+    setAccessTemplate(data.template || "");
+  }, []);
 
   const loadDashboard = useCallback(async () => {
     const data = await adminRequest("/dashboard");
@@ -326,18 +606,31 @@ function AdminDashboard() {
       users: "/users",
       materials: "/materials",
       admins: "/admins",
+      teachers: "/teachers",
     }[target];
-    if (!path) return;
-    if (target === "materials") {
-      const data = await adminRequest(path);
-      setMaterials(data);
+    if (target === "access") {
+      const [userData, teacherData] = await Promise.all([
+        adminRequest("/users"),
+        adminRequest("/teachers"),
+      ]);
+      setUsers(userData);
+      setTeachers(teacherData);
+      const subjects = accessSubjectType === "user" ? userData : teacherData;
+      const subjectId = subjects.some((item) => item.id === accessSubjectId)
+        ? accessSubjectId
+        : subjects[0]?.id || "";
+      setAccessSubjectId(subjectId);
+      await loadAccessControl(accessSubjectType, subjectId);
       return;
     }
+    if (!path) return;
     const data = await adminRequest(path);
     if (target === "users") setUsers(data);
     if (target === "materials") setMaterials(data);
     if (target === "admins") setAdmins(data);
-  }, []);
+    if (target === "teachers") setTeachers(data);
+    return data;
+  }, [accessSubjectId, accessSubjectType, loadAccessControl]);
 
   const refresh = useCallback(async () => {
     setLoading(true);
@@ -399,6 +692,18 @@ function AdminDashboard() {
     return admins.filter((item) => !query || item.username.toLowerCase().includes(query));
   }, [admins, search]);
 
+  const visibleTeachers = useMemo(() => {
+    const query = search.trim().toLowerCase();
+    return teachers.filter((teacher) => (
+      !query || [
+        teacher.full_name,
+        teacher.display_name,
+        teacher.email,
+        teacher.languages_taught?.map((item) => item.language).join(" "),
+      ].some((value) => value?.toLowerCase().includes(query))
+    ));
+  }, [search, teachers]);
+
   const courseChapters = useMemo(
     () => selectedCourse ? groupMaterialsByChapter(materials, selectedCourse) : [],
     [materials, selectedCourse],
@@ -419,7 +724,7 @@ function AdminDashboard() {
     setSelectedChapterId(null);
     setDifficultyFilter("All");
     setMobileNavOpen(false);
-    if (["users", "materials", "admins"].includes(nextSection)) {
+    if (["users", "materials", "admins", "teachers", "access"].includes(nextSection)) {
       setLoading(true);
       setError("");
       try {
@@ -448,6 +753,7 @@ function AdminDashboard() {
     const route = {
       material: "materials",
       admin: "admins",
+      teacher: "teachers",
     }[entity];
     const path = `/${route}${record ? `/${record.id}` : ""}`;
     const method = record ? "PATCH" : "POST";
@@ -468,12 +774,34 @@ function AdminDashboard() {
       const file = formElement.elements.file?.files?.[0];
       if (file) body.append("file", file);
     } else {
-      const isEditingSelf = Boolean(record && record.id === getAdminId());
-      const payload = {
-        username: form.username,
-        ...(form.password ? { password: form.password } : {}),
-        ...(isEditingSelf && form.password ? { old_password: form.old_password } : {}),
-      };
+      let payload;
+      if (entity === "admin") {
+        const isEditingSelf = Boolean(record && record.id === getAdminId());
+        payload = {
+          username: form.username,
+          email: form.email,
+          phone_number: form.phone_number,
+          ...(form.password ? { password: form.password } : {}),
+          ...(isEditingSelf && form.password ? { old_password: form.old_password } : {}),
+        };
+      } else {
+        payload = {
+          full_name: form.full_name,
+          display_name: form.display_name,
+          email: form.email,
+          handle: form.handle,
+          avatar_url: form.avatar_url,
+          bio: form.bio,
+          languages_taught: form.languages_taught.filter((item) => item.language.trim()),
+          credentials: form.credentials.split(",").map((item) => item.trim()).filter(Boolean),
+          years_experience: Number(form.years_experience),
+          specializations: form.specializations.split(",").map((item) => item.trim()).filter(Boolean),
+          availability: form.availability.split(",").map((item) => item.trim()).filter(Boolean),
+          timezone: form.timezone,
+          hourly_rate: form.hourly_rate === "" ? null : Number(form.hourly_rate),
+          status: form.status,
+        };
+      }
       body = JSON.stringify(payload);
     }
     const updated = await adminRequest(path, { method, body });
@@ -491,9 +819,9 @@ function AdminDashboard() {
   };
 
   const handleDelete = async (entity, record) => {
-    const labels = { user: "user", material: "course material", admin: "administrator" };
-    if (!window.confirm(`Delete ${labels[entity]} "${record.name || record.title || record.username}"? This cannot be undone.`)) return;
-    const route = { user: "users", material: "materials", admin: "admins" }[entity];
+    const labels = { user: "user", material: "course material", admin: "administrator", teacher: "teacher" };
+    if (!window.confirm(`Delete ${labels[entity]} "${record.name || record.display_name || record.full_name || record.title || record.username}"? This cannot be undone.`)) return;
+    const route = { user: "users", material: "materials", admin: "admins", teacher: "teachers" }[entity];
     setError("");
     try {
       await adminRequest(`/${route}/${record.id}`, { method: "DELETE" });
@@ -514,6 +842,62 @@ function AdminDashboard() {
       await refresh();
     } catch (publishError) {
       setError(publishError.message || "Unable to change publication status");
+    }
+  };
+
+  const saveAccessControl = async () => {
+    setError("");
+    setAccessNotice("");
+    try {
+      await adminRequest("/access-control", {
+        method: "PUT",
+        body: JSON.stringify({
+          subject_type: accessSubjectType,
+          subject_id: accessSubjectId,
+          permissions: accessPermissions,
+          template: accessTemplate === "Custom"
+            ? ""
+            : accessTemplate || (accessSubjectType === "teacher" ? "Language Instructor" : "Standard User"),
+        }),
+      });
+      setAccessNotice("Permission overrides saved.");
+    } catch (saveError) {
+      setError(saveError.message || "Unable to save permission overrides");
+    }
+  };
+
+  const changeAccessSubject = (type, id) => {
+    setAccessSubjectType(type);
+    setAccessSubjectId(id);
+    setAccessNotice("");
+    loadAccessControl(type, id).catch((loadError) => {
+      setError(loadError.message || "Unable to load permission overrides");
+    });
+  };
+
+  const showAccessControl = async (type, id) => {
+    setSection("access");
+    setAccessSubjectType(type);
+    setAccessSubjectId(id);
+    setSearch("");
+    setMobileNavOpen(false);
+    setLoading(true);
+    setError("");
+    try {
+      const [userData, teacherData] = await Promise.all([
+        adminRequest("/users"),
+        adminRequest("/teachers"),
+      ]);
+      setUsers(userData);
+      setTeachers(teacherData);
+      const subjects = type === "user" ? userData : teacherData;
+      const subjectId = id || subjects[0]?.id || "";
+      setAccessSubjectId(subjectId);
+      await loadAccessControl(type, subjectId);
+    } catch (loadError) {
+      setError(loadError.message || "Unable to load access-control data");
+    } finally {
+      setLoading(false);
     }
   };
 
@@ -617,7 +1001,7 @@ function AdminDashboard() {
                   <div><span className="admin-eyebrow">LATEST UPDATES</span><h2>Recent activity</h2></div>
                   <button type="button" className="admin-text-button" onClick={refresh}>Refresh activity <span aria-hidden="true">→</span></button>
                 </div>
-                {loading ? <p className="admin-empty">Loading activity…</p> : activity.length === 0 ? (
+                {loading ? <p className="admin-empty admin-loading-skeleton" role="status">Loading activity…</p> : activity.length === 0 ? (
                   <p className="admin-empty">Activity will appear here as users and learning content are added.</p>
                 ) : (
                   <ul className="admin-activity-list">
@@ -663,7 +1047,7 @@ function AdminDashboard() {
                     ))}</tbody>
                   </table>
                   {!loading && visibleUsers.length === 0 && <p className="admin-empty">No users match your search.</p>}
-                  {loading && <p className="admin-empty">Loading users…</p>}
+                  {loading && <p className="admin-empty admin-loading-skeleton" role="status">Loading users…</p>}
                 </div>
               </div>
             </section>
@@ -729,7 +1113,7 @@ function AdminDashboard() {
                       <input className="admin-search" type="search" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search course materials" aria-label="Search course materials" />
                     </div>
 
-                    {loading ? <p className="admin-empty">Loading learning materials…</p> : workspaceMaterials.length === 0 ? (
+                    {loading ? <p className="admin-empty admin-loading-skeleton" role="status">Loading learning materials…</p> : workspaceMaterials.length === 0 ? (
                       <p className="admin-empty">{selectedChapter ? "No materials match this selection." : "No learning materials are available in this course."}</p>
                     ) : (
                       <div className="admin-subject-material-list">
@@ -775,7 +1159,7 @@ function AdminDashboard() {
                     <input className="admin-search" type="search" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search course materials" aria-label="Search course materials" />
                   </div>
 
-                  {loading ? <p className="admin-empty">Loading learning materials…</p> : (
+                  {loading ? <p className="admin-empty admin-loading-skeleton" role="status">Loading learning materials…</p> : (
                     <>
                       {!selectedLanguage && (
                         <div className="admin-language-grid">
@@ -821,14 +1205,134 @@ function AdminDashboard() {
             </section>
           )}
 
+          {section === "teachers" && (
+            <section className="admin-management">
+              <div className="admin-page-heading admin-heading-with-action">
+                <div><span className="admin-eyebrow">LANGUAGE PROGRAM</span><h1>Teachers</h1><p>Manage instructor profiles, teaching availability, and directory access.</p></div>
+                <button type="button" className="admin-button admin-button-primary" onClick={() => openNewRecord("teacher")}>＋ Add teacher</button>
+              </div>
+              <div className="admin-panel">
+                <div className="admin-table-toolbar">
+                  <div><h2>Teacher directory <span className="admin-count">{visibleTeachers.length}</span></h2></div>
+                  <input className="admin-search" type="search" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search teachers or languages" aria-label="Search teachers" />
+                </div>
+                <div className="admin-table-wrap">
+                  <table className="admin-table">
+                    <thead><tr><th>Teacher</th><th>Languages / level</th><th>Experience</th><th>Status</th><th>Actions</th></tr></thead>
+                    <tbody>{visibleTeachers.map((teacher) => (
+                      <tr key={teacher.id}>
+                        <td><strong className="admin-table-primary">{teacher.display_name || teacher.full_name}</strong><span className="admin-table-subtext">{teacher.email || "—"}</span></td>
+                        <td>{teacher.languages_taught?.map((item) => `${item.language} · ${item.proficiency}`).join(", ") || "—"}</td>
+                        <td>{teacher.years_experience ?? 0} years</td>
+                        <td><span className={`admin-status-badge ${teacher.status === "active" ? "is-published" : ""}`}>{teacher.status}</span></td>
+                        <td><div className="admin-row-actions">
+                          <button type="button" className="admin-action-button" onClick={() => setTeacherPreview(teacher)}>Preview</button>
+                          <button type="button" className="admin-action-button" onClick={() => openEditRecord("teacher", teacher)}>Edit</button>
+                          <button type="button" className="admin-action-button" onClick={() => showAccessControl("teacher", teacher.id)}>Permissions</button>
+                          <button type="button" className="admin-action-button is-danger" onClick={() => handleDelete("teacher", teacher)}>Delete</button>
+                        </div></td>
+                      </tr>
+                    ))}</tbody>
+                  </table>
+                  {!loading && visibleTeachers.length === 0 && <p className="admin-empty">No teachers match your search.</p>}
+                  {loading && <p className="admin-empty admin-loading-skeleton" role="status">Loading teachers…</p>}
+                </div>
+              </div>
+            </section>
+          )}
+
+          {section === "access" && (
+            <section className="admin-management">
+              <div className="admin-page-heading">
+                <div><span className="admin-eyebrow">PERMISSIONS</span><h1>Access Control</h1><p>Apply a role preset, then customize permissions for an individual user or teacher.</p></div>
+              </div>
+              <div className="admin-panel admin-access-panel">
+                <div className="admin-access-toolbar">
+                  <label>Subject type
+                    <select
+                      value={accessSubjectType}
+                      onChange={(event) => {
+                        const type = event.target.value;
+                        const subjects = type === "user" ? users : teachers;
+                        changeAccessSubject(type, subjects[0]?.id || "");
+                      }}
+                    >
+                      <option value="user">User</option>
+                      <option value="teacher">Teacher</option>
+                    </select>
+                  </label>
+                  <label>{accessSubjectType === "user" ? "User" : "Teacher"}
+                    <select
+                      value={accessSubjectId}
+                      onChange={(event) => changeAccessSubject(accessSubjectType, event.target.value)}
+                    >
+                      <option value="">Select a {accessSubjectType}</option>
+                      {(accessSubjectType === "user" ? users : teachers).map((subject) => (
+                        <option key={subject.id} value={subject.id}>
+                          {accessSubjectType === "user"
+                            ? `${subject.name || subject.email} · ${subject.email || subject.id}`
+                            : `${subject.display_name || subject.full_name} · ${subject.email}`}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label>Preset
+                    <select
+                      value={accessTemplate || "base"}
+                      onChange={(event) => {
+                        const template = event.target.value === "base"
+                          ? (accessSubjectType === "teacher" ? "Language Instructor" : "Standard User")
+                          : event.target.value;
+                        setAccessTemplate(template);
+                        setAccessNotice("");
+                        setAccessPermissions({ ...ACCESS_PRESETS[template] });
+                      }}
+                    >
+                      <option value="base">Base role defaults</option>
+                      <option value="Custom" disabled>Custom overrides</option>
+                      {Object.keys(ACCESS_PRESETS).map((template) => <option key={template}>{template}</option>)}
+                    </select>
+                  </label>
+                </div>
+                <div className="admin-permission-list">
+                  {PERMISSIONS.map((permission) => (
+                    <label className="admin-permission-row" key={permission.id}>
+                      <span><strong>{permission.label}</strong><small>{permission.description}</small><code>{permission.id}</code></span>
+                      <input
+                        type="checkbox"
+                        checked={Boolean(accessPermissions[permission.id])}
+                        disabled={!accessSubjectId || loading}
+                        title={!accessSubjectId ? "Select a user or teacher first" : permission.description}
+                        onChange={(event) => {
+                          setAccessTemplate("Custom");
+                          setAccessNotice("");
+                          setAccessPermissions((current) => ({
+                            ...current,
+                            [permission.id]: event.target.checked,
+                          }));
+                        }}
+                        aria-label={`${permission.label} permission`}
+                      />
+                    </label>
+                  ))}
+                </div>
+                {accessNotice && <p className="admin-success-note" role="status">{accessNotice}</p>}
+                <div className="admin-access-footer">
+                  <p className="admin-form-note">Overrides are audited with the saving administrator and timestamp. Base role permissions remain the fallback for unspecified permissions.</p>
+                  <button type="button" className="admin-button admin-button-primary" onClick={saveAccessControl} disabled={!accessSubjectId || loading}>Save permissions</button>
+                </div>
+              </div>
+            </section>
+          )}
+
           {section === "admins" && (
             <section className="admin-management">
               <div className="admin-page-heading admin-heading-with-action"><div><span className="admin-eyebrow">ACCESS CONTROL</span><h1>Administrators</h1><p>Only authenticated administrators can manage these accounts.</p></div><button type="button" className="admin-button admin-button-primary" onClick={() => openNewRecord("admin")}>＋ Add administrator</button></div>
               <div className="admin-panel">
                 <div className="admin-table-toolbar"><div><h2>Active administrators <span className="admin-count">{visibleAdmins.length}</span></h2></div><input className="admin-search" type="search" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search administrators" aria-label="Search administrators" /></div>
-                <div className="admin-table-wrap"><table className="admin-table"><thead><tr><th>Administrator</th><th>Role</th><th>Added</th><th>Actions</th></tr></thead>
-                  <tbody>{visibleAdmins.map((item) => <tr key={item.id}><td><strong className="admin-table-primary">{item.username}</strong>{item.id === getAdminId() && <span className="admin-you-label">You</span>}</td><td><span className="admin-type-badge admin-role-badge">{item.role}</span></td><td>{formatDate(item.created_at)}</td><td><div className="admin-row-actions"><button type="button" className="admin-action-button" onClick={() => openEditRecord("admin", item)}>Edit</button><button type="button" className="admin-action-button is-danger" onClick={() => handleDelete("admin", item)}>Delete</button></div></td></tr>)}</tbody>
-                </table>{!loading && visibleAdmins.length === 0 && <p className="admin-empty">No administrators found.</p>}{loading && <p className="admin-empty">Loading administrators…</p>}</div>
+                <div className="admin-table-wrap"><table className="admin-table"><thead><tr><th>Administrator</th><th>Email</th><th>Phone Number</th><th>Role</th><th>Added</th><th>Actions</th></tr></thead>
+                  <tbody>{visibleAdmins.map((item) => <tr key={item.id}><td><strong className="admin-table-primary">{item.username}</strong>{item.id === getAdminId() && <span className="admin-you-label">You</span>}</td><td>{item.email || "-"}</td><td>{item.phone_number || "-"}</td><td><span className="admin-type-badge admin-role-badge">{item.role}</span></td><td>{formatDate(item.created_at)}</td><td><div className="admin-row-actions"><button type="button" className="admin-action-button" onClick={() => openEditRecord("admin", item)}>Edit</button><button type="button" className="admin-action-button is-danger" onClick={() => handleDelete("admin", item)}>Delete</button></div></td></tr>)}</tbody>
+                </table>{!loading && visibleAdmins.length === 0 && <p className="admin-empty">No administrators found.</p>}{loading && <p className="admin-empty admin-loading-skeleton" role="status">Loading administrators…</p>}</div>
               </div>
             </section>
           )}
@@ -846,6 +1350,7 @@ function AdminDashboard() {
         onSave={handleSave}
       />}
       <MaterialPreview preview={preview} onClose={() => setPreview(null)} />
+      <TeacherPreview teacher={teacherPreview} onClose={() => setTeacherPreview(null)} />
     </div>
   );
 }

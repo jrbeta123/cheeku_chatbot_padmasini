@@ -22,7 +22,7 @@ function CheekuAvatar({ size = 36 }) {
   );
 }
 
-function Chatbot() {
+function Chatbot({ permissions }) {
   const [isOpen, setIsOpen] = useState(false);
   const [isExpanded, setIsExpanded] = useState(false);
   const [isTyping, setIsTyping] = useState(false);
@@ -68,10 +68,13 @@ function Chatbot() {
     setHistoryError("");
 
     try {
-      const response = await fetch(`${API_URL}/history`);
+      const response = await fetch(`${API_URL}/history`, {
+        headers: { Authorization: `Bearer ${localStorage.getItem("token")}` },
+      });
 
       if (!response.ok) {
-        throw new Error("Failed to fetch chat history.");
+        const responseError = await response.json();
+        throw new Error(responseError.message || "Failed to fetch chat history.");
       }
 
       const data = await response.json();
@@ -84,9 +87,7 @@ function Chatbot() {
     } catch (error) {
       console.error("History API Error:", error);
 
-      setHistoryError(
-        "Unable to load chat history. Please check your backend connection."
-      );
+      setHistoryError(error.message || "Unable to load chat history. Please check your backend connection.");
     } finally {
       setHistoryLoading(false);
     }
@@ -124,7 +125,8 @@ function Chatbot() {
       const response = await fetch(`${API_URL}/chat`, {
         method: "POST",
         headers: {
-          "Content-Type": "application/json"
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${localStorage.getItem("token")}`,
         },
         body: JSON.stringify({
           message: userMessage
@@ -132,7 +134,8 @@ function Chatbot() {
       });
 
       if (!response.ok) {
-        throw new Error("Failed to get response from chatbot.");
+        const responseError = await response.json();
+        throw new Error(responseError.message || "Failed to get response from chatbot.");
       }
 
       const data = await response.json();
@@ -160,7 +163,7 @@ function Chatbot() {
         {
           id: Date.now() + 1,
           sender: "bot",
-          text: "Sorry, something went wrong. Please check your connection and try again.",
+          text: error.message || "Sorry, something went wrong. Please check your connection and try again.",
           requestText: userMessage,
           feedback: null
         }
@@ -231,7 +234,8 @@ function Chatbot() {
       const response = await fetch(`${API_URL}/chat`, {
         method: "POST",
         headers: {
-          "Content-Type": "application/json"
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${localStorage.getItem("token")}`,
         },
         body: JSON.stringify({
           message: originalMessage
@@ -239,7 +243,8 @@ function Chatbot() {
       });
 
       if (!response.ok) {
-        throw new Error("Failed to regenerate response.");
+        const responseError = await response.json();
+        throw new Error(responseError.message || "Failed to regenerate response.");
       }
 
       const data = await response.json();
@@ -268,7 +273,7 @@ function Chatbot() {
           i === index
             ? {
                 ...msg,
-                text: "Sorry, unable to regenerate the response. Please try again.",
+                text: error.message || "Sorry, unable to regenerate the response. Please try again.",
                 feedback: null
               }
             : msg
@@ -354,8 +359,9 @@ function Chatbot() {
           type="button"
           className={`chat-header-btn ${showHistory ? "active" : ""}`}
           onClick={handleHistoryClick}
-          title="Previous Chats"
+          title={permissions?.["chat.history"] === false ? "Your account cannot view chat history" : "Previous Chats"}
           aria-label="Previous Chats"
+          disabled={permissions?.["chat.history"] === false}
         >
           💬 History
         </button>

@@ -2,12 +2,18 @@ import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import Header from "../navigation/Header";
 import Footer from "../navigation/Footer";
+import { useUserPermissions } from "./useUserPermissions";
 import "./CourseLibrary.css";
 
 const API_BASE = (import.meta.env.VITE_API_URL || "").replace(/\/+$/, "");
 
 function CourseLibrary() {
   const navigate = useNavigate();
+  const {
+    loading: permissionLoading,
+    permissions,
+    error: permissionError,
+  } = useUserPermissions();
   const [materials, setMaterials] = useState([]);
   const [category, setCategory] = useState("Grammar");
   const [subcategory, setSubcategory] = useState("All");
@@ -22,10 +28,10 @@ function CourseLibrary() {
       navigate("/", { replace: true });
       return;
     }
+    if (permissionLoading) return;
+    if (permissionError || !permissions["materials.view"]) return;
 
     const load = async () => {
-      setLoading(true);
-      setError("");
       try {
         const response = await fetch(`${API_BASE}/materials?language=Hindi`, {
           headers: { Authorization: `Bearer ${token}` },
@@ -40,7 +46,7 @@ function CourseLibrary() {
       }
     };
     load();
-  }, [navigate]);
+  }, [navigate, permissionLoading, permissionError, permissions]);
 
   useEffect(() => () => {
     if (fileUrl) URL.revokeObjectURL(fileUrl);
@@ -50,6 +56,13 @@ function CourseLibrary() {
     item.main_category === category
     && (category !== "Reading Comprehension" || subcategory === "All" || item.subcategory === subcategory)
   )), [category, subcategory, materials]);
+  const accessError = permissionError || (
+    !permissionLoading && !permissions["materials.view"]
+      ? "Your account does not have access to learning materials."
+      : ""
+  );
+  const pageError = accessError || error;
+  const pageLoading = loading && !accessError;
 
   const openMaterial = async (item) => {
     setSelected(item);
@@ -99,9 +112,9 @@ function CourseLibrary() {
             <span className="course-eyebrow">{category === "Grammar" ? "HINDI GRAMMAR" : "READING COMPREHENSION"}</span>
             <h2>{category === "Grammar" ? "हिंदी व्याकरण" : subcategory === "All" ? "पठन बोध" : subcategory === "Anuchhed" ? "अनुच्छेद" : "गद्य"}</h2>
           </div>
-          {error && <div className="course-alert" role="alert">{error}</div>}
-          {loading && <p className="course-empty">Loading learning materials…</p>}
-          {!loading && visible.length === 0 && <div className="course-empty">No published materials are available in this section.</div>}
+          {pageError && <div className="course-alert" role="alert">{pageError}</div>}
+          {pageLoading && <p className="course-empty">Loading learning materials…</p>}
+          {!pageLoading && !pageError && visible.length === 0 && <div className="course-empty">No published materials are available in this section.</div>}
           <div className="course-card-grid">
             {visible.map((item) => (
               <article className="course-card" key={item.id}>

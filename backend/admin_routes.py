@@ -1,4 +1,5 @@
 import logging
+import math
 import os
 import re
 import uuid
@@ -22,6 +23,31 @@ MATERIAL_EXTENSIONS = {
     "image": {"png", "jpg", "jpeg", "gif", "webp"},
 }
 
+ACCESS_PERMISSION_PRESETS = {
+    "Read-Only Learner": {
+        "chat.use": False, "chat.history": True, "materials.view": True, "materials.upload": False,
+        "subjects.manage": False, "teachers.view": True, "teachers.edit": False, "users.view": False,
+        "reports.export": False,
+    },
+    "Standard User": {
+        "chat.use": True, "chat.history": True, "materials.view": True, "materials.upload": False,
+        "subjects.manage": False, "teachers.view": True, "teachers.edit": False, "users.view": False,
+        "reports.export": False,
+    },
+    "Language Instructor": {
+        "chat.use": True, "chat.history": True, "materials.view": True, "materials.upload": True,
+        "subjects.manage": False, "teachers.view": True, "teachers.edit": False, "users.view": False,
+        "reports.export": False,
+    },
+    "Content Moderator": {
+        "chat.use": True, "chat.history": True, "materials.view": True, "materials.upload": True,
+        "subjects.manage": True, "teachers.view": True, "teachers.edit": True, "users.view": True,
+        "reports.export": True,
+    },
+}
+
+ACCESS_PERMISSION_NAMES = set(next(iter(ACCESS_PERMISSION_PRESETS.values())))
+
 
 def _isoformat(value):
     if isinstance(value, datetime):
@@ -35,12 +61,45 @@ def _object_id(value):
     return ObjectId(value)
 
 
+def _valid_phone_number(value):
+    digits = re.sub(r"\D", "", value)
+    return (
+        bool(re.fullmatch(r"\+?[0-9().\-\s]+", value))
+        and value.count("(") == value.count(")")
+        and 7 <= len(digits) <= 15
+    )
+
+
 def _admin_json(admin):
     return {
         "id": str(admin["_id"]),
         "username": admin["username"],
+        "email": admin.get("email", ""),
+        "phone_number": admin.get("phone_number", ""),
         "role": admin.get("role", "ADMIN"),
         "created_at": _isoformat(admin.get("created_at")),
+    }
+
+
+def _teacher_json(teacher):
+    return {
+        "id": str(teacher["_id"]),
+        "full_name": teacher.get("full_name", ""),
+        "display_name": teacher.get("display_name", ""),
+        "email": teacher.get("email", ""),
+        "handle": teacher.get("handle", ""),
+        "avatar_url": teacher.get("avatar_url", ""),
+        "bio": teacher.get("bio", ""),
+        "languages_taught": teacher.get("languages_taught", []),
+        "credentials": teacher.get("credentials", []),
+        "years_experience": teacher.get("years_experience", 0),
+        "specializations": teacher.get("specializations", []),
+        "availability": teacher.get("availability", []),
+        "timezone": teacher.get("timezone", "UTC"),
+        "hourly_rate": teacher.get("hourly_rate"),
+        "status": teacher.get("status", "pending"),
+        "created_at": _isoformat(teacher.get("created_at")),
+        "updated_at": _isoformat(teacher.get("updated_at")),
     }
 
 
@@ -98,6 +157,8 @@ def create_admin_blueprint(
     materials,
     chats,
     upload_directory,
+    teachers=None,
+    access_overrides=None,
 ):
     admin_bp = Blueprint("admin", __name__, url_prefix="/api/admin")
 
@@ -270,6 +331,11 @@ def create_admin_blueprint(
         result = users.delete_one({"_id": parsed_id})
         if not result.deleted_count:
             return jsonify({"message": "User not found"}), 404
+        if access_overrides is not None:
+            access_overrides.delete_one({
+                "subject_type": "user",
+                "subject_id": str(parsed_id),
+            })
         return jsonify({"message": "User deleted"}), 200
 
     def read_material_payload(material=None):
@@ -583,6 +649,289 @@ def create_admin_blueprint(
         remove_stored_file(material.get("storage_key"))
         return jsonify({"message": "Learning material deleted"}), 200
 
+    def validate_teacher_payload(payload, existing=None):
+        if not isinstance(payload, dict):
+            return None, "A JSON request body is required"
+
+        def field(name, default=""):
+            return payload.get(name, existing.get(name, default) if existing else default)
+
+        full_name = field("full_name")
+        display_name = field("display_name")
+        email = field("email")
+        avatar_url = field("avatar_url")
+        bio = field("bio")
+        timezone_name = field("timezone", "UTC")
+        status = field("status", "pending")
+        if not all(isinstance(value, str) for value in (
+            full_name, display_name, email, avatar_url, bio, timezone_name, status,
+        )):
+            return None, "Teacher profile fields must be text"
+
+        full_name = full_name.strip()
+        display_name = display_name.strip() or full_name
+        email = email.strip().lower()
+        avatar_url = avatar_url.strip()
+        bio = bio.strip()
+        timezone_name = timezone_name.strip()
+        status = status.strip().lower()
+        if not full_name or len(full_name) > 120:
+            return None, "Full name must be between 1 and 120 characters"
+        if len(display_name) > 80:
+            return None, "Display name cannot exceed 80 characters"
+        if len(email) > 254 or not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", email):
+            return None, "A valid teacher email address is required"
+        if avatar_url and (
+            len(avatar_url) > 1000
+            or not re.match(r"^https?://[^/\s]+", avatar_url, re.IGNORECASE)
+        ):
+            return None, "Avatar URL must be a valid HTTP or HTTPS URL"
+        if len(bio) > 3000:
+            return None, "Bio cannot exceed 3000 characters"
+        if not timezone_name or len(timezone_name) > 80:
+            return None, "Timezone must be between 1 and 80 characters"
+        if status not in {"active", "pending", "suspended"}:
+            return None, "Teacher status must be active, pending, or suspended"
+
+        languages = field("languages_taught", [])
+        if not isinstance(languages, list) or not languages:
+            return None, "At least one language and proficiency level is required"
+        normalized_languages = []
+        levels = {"A1", "A2", "B1", "B2", "C1", "C2", "Native"}
+        for language in languages:
+            if not isinstance(language, dict):
+                return None, "Languages must include a language and proficiency level"
+            name = language.get("language", language.get("name", ""))
+            level = language.get("proficiency", "")
+            if not isinstance(name, str) or not isinstance(level, str):
+                return None, "Language names and proficiency levels must be text"
+            name = name.strip()
+            level = level.strip()
+            if not name or len(name) > 60 or level not in levels:
+                return None, "Each language requires a name and a CEFR level from A1 to C2 or Native"
+            normalized_languages.append({"language": name, "proficiency": level})
+
+        list_fields = ("credentials", "specializations", "availability")
+        normalized_lists = {}
+        for name in list_fields:
+            value = field(name, [])
+            if isinstance(value, str):
+                value = [item.strip() for item in value.split(",") if item.strip()]
+            if not isinstance(value, list) or not all(isinstance(item, str) for item in value):
+                return None, f"{name.replace('_', ' ').capitalize()} must be a list of text values"
+            if any(len(item.strip()) > 120 for item in value):
+                return None, f"{name.replace('_', ' ').capitalize()} entries cannot exceed 120 characters"
+            normalized_lists[name] = [item.strip() for item in value if item.strip()][:50]
+
+        experience = field("years_experience", 0)
+        if isinstance(experience, bool):
+            return None, "Years of experience must be a whole number from 0 to 80"
+        if isinstance(experience, float) and not experience.is_integer():
+            return None, "Years of experience must be a whole number from 0 to 80"
+        try:
+            experience = int(experience)
+        except (TypeError, ValueError):
+            return None, "Years of experience must be a whole number from 0 to 80"
+        if not 0 <= experience <= 80:
+            return None, "Years of experience must be a whole number from 0 to 80"
+
+        rate = field("hourly_rate")
+        if rate in ("", None):
+            rate = None
+        else:
+            if isinstance(rate, bool):
+                return None, "Hourly/session rate must be a non-negative number"
+            try:
+                rate = float(rate)
+            except (TypeError, ValueError):
+                return None, "Hourly/session rate must be a non-negative number"
+            if not math.isfinite(rate) or rate < 0:
+                return None, "Hourly/session rate must be a non-negative number"
+
+        handle = payload.get("handle", existing.get("handle", "") if existing else "")
+        if not isinstance(handle, str):
+            return None, "Teacher handle must be text"
+        handle = re.sub(r"[^a-z0-9]+", "-", (handle.strip() or display_name).lower()).strip("-")
+        if not handle or len(handle) > 80:
+            return None, "Teacher handle must be between 1 and 80 characters"
+
+        return {
+            "full_name": full_name,
+            "display_name": display_name,
+            "email": email,
+            "handle": handle,
+            "avatar_url": avatar_url,
+            "bio": bio,
+            "languages_taught": normalized_languages,
+            "credentials": normalized_lists["credentials"],
+            "years_experience": experience,
+            "specializations": normalized_lists["specializations"],
+            "availability": normalized_lists["availability"],
+            "timezone": timezone_name,
+            "hourly_rate": rate,
+            "status": status,
+        }, None
+
+    def teacher_collection():
+        if teachers is None:
+            raise RuntimeError("Teacher collection is not configured")
+        return teachers
+
+    @admin_bp.route("/teachers", methods=["GET"])
+    @admin_required
+    def list_teachers(admin):
+        search = request.args.get("search", "").strip()
+        query = {}
+        if search:
+            pattern = re.escape(search)
+            query["$or"] = [
+                {"full_name": {"$regex": pattern, "$options": "i"}},
+                {"display_name": {"$regex": pattern, "$options": "i"}},
+                {"email": {"$regex": pattern, "$options": "i"}},
+                {"languages_taught.language": {"$regex": pattern, "$options": "i"}},
+            ]
+        return jsonify([
+            _teacher_json(item)
+            for item in teacher_collection().find(query).sort("created_at", -1)
+        ]), 200
+
+    @admin_bp.route("/teachers", methods=["POST"])
+    @admin_required
+    def create_teacher(admin):
+        changes, error = validate_teacher_payload(request.get_json(silent=True))
+        if error:
+            return jsonify({"message": error}), 400
+        now = datetime.now(timezone.utc)
+        changes.update({"created_at": now, "updated_at": now})
+        result = teacher_collection().insert_one(changes)
+        changes["_id"] = result.inserted_id
+        return jsonify(_teacher_json(changes)), 201
+
+    @admin_bp.route("/teachers/<teacher_id>", methods=["GET"])
+    @admin_required
+    def get_teacher(admin, teacher_id):
+        parsed_id = _object_id(teacher_id)
+        if parsed_id is None:
+            return jsonify({"message": "Invalid teacher ID"}), 400
+        teacher = teacher_collection().find_one({"_id": parsed_id})
+        if not teacher:
+            return jsonify({"message": "Teacher not found"}), 404
+        return jsonify(_teacher_json(teacher)), 200
+
+    @admin_bp.route("/teachers/<teacher_id>", methods=["PATCH"])
+    @admin_required
+    def update_teacher(admin, teacher_id):
+        parsed_id = _object_id(teacher_id)
+        if parsed_id is None:
+            return jsonify({"message": "Invalid teacher ID"}), 400
+        teacher = teacher_collection().find_one({"_id": parsed_id})
+        if not teacher:
+            return jsonify({"message": "Teacher not found"}), 404
+        changes, error = validate_teacher_payload(request.get_json(silent=True), teacher)
+        if error:
+            return jsonify({"message": error}), 400
+        changes["updated_at"] = datetime.now(timezone.utc)
+        teacher_collection().update_one({"_id": parsed_id}, {"$set": changes})
+        teacher.update(changes)
+        return jsonify(_teacher_json(teacher)), 200
+
+    @admin_bp.route("/teachers/<teacher_id>", methods=["DELETE"])
+    @admin_required
+    def delete_teacher(admin, teacher_id):
+        parsed_id = _object_id(teacher_id)
+        if parsed_id is None:
+            return jsonify({"message": "Invalid teacher ID"}), 400
+        result = teacher_collection().delete_one({"_id": parsed_id})
+        if not result.deleted_count:
+            return jsonify({"message": "Teacher not found"}), 404
+        if access_overrides is not None:
+            access_overrides.delete_one({
+                "subject_type": "teacher",
+                "subject_id": str(parsed_id),
+            })
+        return jsonify({"message": "Teacher deleted"}), 200
+
+    @admin_bp.route("/access-control", methods=["GET"])
+    @admin_required
+    def get_access_control(admin):
+        subject_type = request.args.get("subject_type", "")
+        subject_id = request.args.get("subject_id", "")
+        if subject_type not in {"user", "teacher"} or not subject_id:
+            return jsonify({"message": "subject_type and subject_id are required"}), 400
+        parsed_id = _object_id(subject_id)
+        collection = users if subject_type == "user" else teacher_collection()
+        if parsed_id is None or not collection.find_one({"_id": parsed_id}):
+            return jsonify({"message": f"{subject_type.capitalize()} not found"}), 404
+        override = access_overrides.find_one({
+            "subject_type": subject_type,
+            "subject_id": str(parsed_id),
+        }) if access_overrides is not None else None
+        return jsonify({
+            "subject_type": subject_type,
+            "subject_id": str(parsed_id),
+            "permissions": override.get("permissions", {}) if override else {},
+            "template": (
+                override.get("template") or "Custom"
+                if override
+                else ""
+            ),
+            "updated_at": _isoformat(override.get("updated_at")) if override else None,
+            "updated_by": str(override.get("updated_by", "")) if override else "",
+        }), 200
+
+    @admin_bp.route("/access-control", methods=["PUT"])
+    @admin_required
+    def put_access_control(admin):
+        data = request.get_json(silent=True)
+        if not isinstance(data, dict):
+            return jsonify({"message": "A JSON request body is required"}), 400
+        subject_type = data.get("subject_type")
+        subject_id = data.get("subject_id")
+        permissions = data.get("permissions")
+        template = data.get("template", "")
+        if not isinstance(subject_type, str) or subject_type not in {"user", "teacher"} or not isinstance(subject_id, str):
+            return jsonify({"message": "A valid subject_type and subject_id are required"}), 400
+        if not isinstance(permissions, dict):
+            return jsonify({"message": "permissions must be an object of permission toggles"}), 400
+        unknown = set(permissions) - ACCESS_PERMISSION_NAMES
+        if unknown or not all(isinstance(value, bool) for value in permissions.values()):
+            return jsonify({"message": "Permissions must use supported names and boolean values"}), 400
+        if not isinstance(template, str) or template not in {"", *ACCESS_PERMISSION_PRESETS}:
+            return jsonify({"message": "template must be a supported preset name"}), 400
+        parsed_id = _object_id(subject_id)
+        collection = users if subject_type == "user" else teacher_collection()
+        if parsed_id is None or not collection.find_one({"_id": parsed_id}):
+            return jsonify({"message": f"{subject_type.capitalize()} not found"}), 404
+        if access_overrides is None:
+            raise RuntimeError("Access-control collection is not configured")
+        now = datetime.now(timezone.utc)
+        permissions = {
+            **ACCESS_PERMISSION_PRESETS.get(template, {}),
+            **permissions,
+        }
+        subject = {
+            "subject_type": subject_type,
+            "subject_id": str(parsed_id),
+        }
+        access_overrides.update_one(
+            subject,
+            {"$set": {
+                **subject,
+                "permissions": permissions,
+                "template": template,
+                "updated_at": now,
+                "updated_by": admin["_id"],
+            }},
+            upsert=True,
+        )
+        return jsonify({
+            **subject,
+            "permissions": permissions,
+            "template": template,
+            "updated_at": now.isoformat(),
+            "updated_by": str(admin["_id"]),
+        }), 200
+
     @admin_bp.route("/admins", methods=["GET"])
     @admin_required
     def list_admins(admin):
@@ -608,6 +957,18 @@ def create_admin_blueprint(
             return jsonify({"message": "Password must contain at least 8 characters"}), 400
         if admins.find_one({"username": username}):
             return jsonify({"message": "Admin username already exists"}), 409
+        email = data.get("email", "")
+        phone_number = data.get("phone_number", "")
+        if not isinstance(email, str) or not isinstance(phone_number, str):
+            return jsonify({"message": "Email and phone number must be text"}), 400
+        email = email.strip().lower()
+        phone_number = phone_number.strip()
+        if email and (len(email) > 254 or not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", email)):
+            return jsonify({"message": "Enter a valid email address"}), 400
+        if phone_number and not _valid_phone_number(phone_number):
+            return jsonify({"message": "Enter a valid phone number with 7 to 15 digits"}), 400
+        if email and admins.find_one({"email": email}):
+            return jsonify({"message": "Admin email already exists"}), 409
         new_admin = {
             "username": username,
             "password_hash": generate_password_hash(password, method="scrypt"),
@@ -615,6 +976,10 @@ def create_admin_blueprint(
             "is_active": True,
             "created_at": datetime.now(timezone.utc),
         }
+        if email:
+            new_admin["email"] = email
+        if phone_number:
+            new_admin["phone_number"] = phone_number
         result = admins.insert_one(new_admin)
         new_admin["_id"] = result.inserted_id
         return jsonify(_admin_json(new_admin)), 201
@@ -632,6 +997,7 @@ def create_admin_blueprint(
         if not isinstance(data, dict):
             return jsonify({"message": "A JSON request body is required"}), 400
         updates = {}
+        unset_fields = {}
         if "username" in data:
             username = data["username"]
             if not isinstance(username, str) or not 3 <= len(username.strip()) <= 80:
@@ -652,10 +1018,41 @@ def create_admin_blueprint(
                 if not check_password_hash(target.get("password_hash", ""), old_password):
                     return jsonify({"message": "Current password is incorrect"}), 401
             updates["password_hash"] = generate_password_hash(password, method="scrypt")
-        if not updates:
-            return jsonify({"message": "Provide a username or new password"}), 400
-        admins.update_one({"_id": parsed_id}, {"$set": updates})
+        if "email" in data:
+            email = data["email"]
+            if not isinstance(email, str):
+                return jsonify({"message": "Email must be text"}), 400
+            email = email.strip().lower()
+            if email and (len(email) > 254 or not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", email)):
+                return jsonify({"message": "Enter a valid email address"}), 400
+            if email and admins.find_one({"_id": {"$ne": parsed_id}, "email": email}):
+                return jsonify({"message": "Admin email already exists"}), 409
+            if email:
+                updates["email"] = email
+            else:
+                unset_fields["email"] = ""
+        if "phone_number" in data:
+            phone_number = data["phone_number"]
+            if not isinstance(phone_number, str):
+                return jsonify({"message": "Phone number must be text"}), 400
+            phone_number = phone_number.strip()
+            if phone_number:
+                if not _valid_phone_number(phone_number):
+                    return jsonify({"message": "Enter a valid phone number with 7 to 15 digits"}), 400
+                updates["phone_number"] = phone_number
+            else:
+                unset_fields["phone_number"] = ""
+        if not updates and not unset_fields:
+            return jsonify({"message": "Provide a profile field or new password"}), 400
+        update = {}
+        if updates:
+            update["$set"] = updates
+        if unset_fields:
+            update["$unset"] = unset_fields
+        admins.update_one({"_id": parsed_id}, update)
         target.update(updates)
+        for field in unset_fields:
+            target.pop(field, None)
         return jsonify(_admin_json(target)), 200
 
     @admin_bp.route("/admins/<admin_id>", methods=["DELETE"])

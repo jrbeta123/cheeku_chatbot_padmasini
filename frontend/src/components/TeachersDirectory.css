@@ -1,0 +1,324 @@
+.teachers-page {
+  min-height: 100vh;
+  color: #18372b;
+  background: #f4f8f5;
+}
+
+.teachers-main {
+  width: min(1160px, 100%);
+  min-height: calc(100vh - 130px);
+  margin: 0 auto;
+  padding: 48px 28px 64px;
+}
+
+.teachers-heading {
+  display: grid;
+  justify-items: start;
+  gap: 10px;
+  margin-bottom: 28px;
+}
+
+.teachers-eyebrow {
+  color: #668274;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 1.2px;
+  text-transform: uppercase;
+}
+
+.teachers-heading h1 {
+  font-size: clamp(28px, 4vw, 42px);
+  letter-spacing: -1.3px;
+}
+
+.teachers-heading > p {
+  color: #6f8278;
+}
+
+.teachers-search {
+  width: min(460px, 100%);
+  margin-top: 8px;
+}
+
+.teachers-search input {
+  width: 100%;
+  min-height: 44px;
+  padding: 10px 14px;
+  color: #18372b;
+  background: #fff;
+  border: 1px solid #dbe8df;
+  border-radius: 9px;
+  font: inherit;
+}
+
+.teachers-search input:focus-visible,
+.teacher-card button:focus-visible,
+.teacher-profile-dialog button:focus-visible {
+  outline: 3px solid rgba(22, 118, 74, 0.3);
+  outline-offset: 2px;
+}
+
+.teachers-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 310px), 1fr));
+  gap: 18px;
+}
+
+.teacher-card,
+.teacher-skeleton {
+  min-width: 0;
+  padding: 21px;
+  background: #fff;
+  border: 1px solid #e0ebe4;
+  border-radius: 14px;
+  box-shadow: 0 7px 20px rgba(27, 67, 43, 0.045);
+  animation: teacher-card-enter 300ms both;
+  animation-delay: calc(var(--teacher-order, 0) * 35ms);
+}
+
+.teacher-card {
+  display: flex;
+  min-height: 280px;
+  flex-direction: column;
+  transition: transform 160ms ease, box-shadow 160ms ease;
+}
+
+.teacher-card:hover {
+  transform: translateY(-3px);
+  box-shadow: 0 13px 28px rgba(27, 67, 43, 0.1);
+}
+
+.teacher-card-top {
+  display: flex;
+  align-items: center;
+  gap: 13px;
+}
+
+.teacher-card-top img,
+.teacher-avatar {
+  display: grid;
+  width: 54px;
+  height: 54px;
+  flex: 0 0 auto;
+  place-items: center;
+  object-fit: cover;
+  color: #16764a;
+  background: #eaf5ee;
+  border-radius: 50%;
+  font-size: 20px;
+  font-weight: 750;
+}
+
+.teacher-card-top h2 {
+  font-size: 17px;
+}
+
+.teacher-card-top p {
+  margin-top: 3px;
+  color: #829188;
+  font-size: 12px;
+}
+
+.teacher-language-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 17px;
+}
+
+.teacher-language-list span {
+  padding: 5px 8px;
+  color: #246b47;
+  background: #edf7f0;
+  border-radius: 6px;
+  font-size: 11px;
+  font-weight: 650;
+}
+
+.teacher-bio {
+  display: -webkit-box;
+  overflow: hidden;
+  margin: 14px 0;
+  color: #6c7e74;
+  font-size: 13px;
+  line-height: 1.6;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+
+.teacher-card-footer {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: auto;
+  padding-top: 13px;
+  border-top: 1px solid #eff3f0;
+}
+
+.teacher-card-footer > span {
+  color: #829188;
+  font-size: 11px;
+}
+
+.teacher-card button {
+  padding: 8px 10px;
+  color: #fff;
+  background: #16764a;
+  border: 0;
+  border-radius: 7px;
+  cursor: pointer;
+  font: inherit;
+  font-size: 11px;
+  font-weight: 650;
+}
+
+.teacher-card button:hover {
+  background: #105b38;
+}
+
+.teacher-skeleton {
+  min-height: 260px;
+  background: linear-gradient(100deg, #fff 25%, #f3f7f4 42%, #fff 64%);
+  background-size: 240% 100%;
+  animation: teacher-shimmer 1.4s ease-in-out infinite;
+}
+
+.teachers-notice,
+.teachers-empty {
+  padding: 28px;
+  color: #657a6d;
+  background: #fff;
+  border: 1px solid #e0ebe4;
+  border-radius: 12px;
+  text-align: center;
+}
+
+.teachers-notice[role="alert"] {
+  color: #9d4545;
+  background: #fff6f5;
+  border-color: #f1d7d3;
+}
+
+.teacher-profile-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: grid;
+  place-items: center;
+  padding: 18px;
+  background: rgba(15, 35, 25, 0.46);
+  animation: teacher-fade-in 150ms ease-out;
+}
+
+.teacher-profile-dialog {
+  width: min(590px, 100%);
+  max-height: min(88vh, 800px);
+  overflow: auto;
+  background: #fff;
+  border-radius: 16px;
+  box-shadow: 0 22px 64px rgba(17, 47, 31, 0.24);
+  animation: teacher-dialog-in 180ms ease-out;
+}
+
+.teacher-profile-dialog > header {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 15px;
+  padding: 21px 23px;
+  background: rgba(255, 255, 255, 0.96);
+  border-bottom: 1px solid #eaf0ec;
+  backdrop-filter: blur(10px);
+}
+
+.teacher-profile-dialog h2 {
+  margin-top: 4px;
+  font-size: 22px;
+}
+
+.teacher-profile-dialog header button {
+  width: 36px;
+  height: 36px;
+  color: #6e7f75;
+  background: #f1f5f2;
+  border: 0;
+  border-radius: 9px;
+  cursor: pointer;
+  font-size: 22px;
+}
+
+.teacher-profile-body {
+  padding: 22px 24px 28px;
+}
+
+.teacher-profile-photo,
+.teacher-profile-avatar {
+  width: 84px;
+  height: 84px;
+  margin-bottom: 17px;
+}
+
+.teacher-profile-body > p {
+  color: #657a6d;
+  line-height: 1.65;
+}
+
+.teacher-profile-body h3 {
+  margin: 19px 0 5px;
+  color: #284737;
+  font-size: 13px;
+}
+
+.teacher-profile-body ul {
+  margin: 0;
+  padding-left: 19px;
+  color: #657a6d;
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  clip-path: inset(50%);
+}
+
+@keyframes teacher-card-enter {
+  from { opacity: 0; transform: translateY(7px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes teacher-shimmer {
+  to { background-position-x: -200%; }
+}
+
+@keyframes teacher-fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes teacher-dialog-in {
+  from { opacity: 0; transform: scale(0.985) translateY(6px); }
+  to { opacity: 1; transform: scale(1) translateY(0); }
+}
+
+@media (max-width: 600px) {
+  .teachers-main { padding: 32px 16px 44px; }
+  .teacher-profile-backdrop { padding: 10px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .teacher-card,
+  .teacher-skeleton,
+  .teacher-profile-backdrop,
+  .teacher-profile-dialog {
+    animation: none;
+    transition: none;
+  }
+}

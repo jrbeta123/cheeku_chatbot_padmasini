@@ -15,7 +15,7 @@ from werkzeug.security import (
     generate_password_hash,
 )
 
-from admin_routes import create_admin_blueprint
+from admin_routes import ACCESS_PERMISSION_PRESETS, create_admin_blueprint
 
 load_dotenv()
 
@@ -59,6 +59,20 @@ chat_collection = db["chat_history"]
 reset_tokens = db["password_reset_tokens"]
 admins = db["admins"]
 learning_materials = db["learning_materials"]
+teachers = db["language_teachers"]
+access_overrides = db["access_overrides"]
+
+admins.create_index(
+    "email",
+    unique=True,
+    partialFilterExpression={"email": {"$type": "string"}},
+)
+teachers.create_index("email", unique=True)
+teachers.create_index("handle", unique=True)
+access_overrides.create_index(
+    [("subject_type", 1), ("subject_id", 1)],
+    unique=True,
+)
 
 app.config["MAX_CONTENT_LENGTH"] = 100 * 1024 * 1024
 
@@ -86,6 +100,8 @@ app.register_blueprint(create_admin_blueprint(
         "ADMIN_UPLOAD_DIR",
         os.path.join(os.path.dirname(__file__), "uploads"),
     ),
+    teachers=teachers,
+    access_overrides=access_overrides,
 ))
 
 
@@ -163,9 +179,73 @@ def token_required(f):
         except jwt.InvalidTokenError:
             return jsonify({"message": "Invalid token"}), 401
 
-        return f(payload["login_id"], *args, **kwargs)
+        login_id = payload.get("login_id")
+        if not isinstance(login_id, str) or not login_id:
+            return jsonify({"message": "Invalid token"}), 401
+        return f(login_id, *args, **kwargs)
 
     return decorated
+
+
+USER_BASE_PERMISSIONS = {
+    "chat.use": True,
+    "chat.history": True,
+    "materials.view": True,
+    "materials.upload": False,
+    "subjects.manage": False,
+    "teachers.view": True,
+    "teachers.edit": False,
+    "users.view": False,
+    "reports.export": False,
+}
+
+
+def get_user_permissions(login_id):
+    user = users.find_one({"login_id": login_id})
+    if not user:
+        return {}
+    permissions = dict(USER_BASE_PERMISSIONS)
+    email = user.get("email")
+    teacher = teachers.find_one({"email": email.strip().lower()}) if isinstance(email, str) and email.strip() else None
+    if teacher and teacher.get("status") == "active":
+        permissions.update({
+            **USER_BASE_PERMISSIONS,
+            "materials.upload": True,
+        })
+    if teacher and teacher.get("status") == "active":
+        teacher_override = access_overrides.find_one({
+            "subject_type": "teacher",
+            "subject_id": str(teacher["_id"]),
+        })
+        if teacher_override:
+            permissions.update(ACCESS_PERMISSION_PRESETS.get(teacher_override.get("template"), {}))
+            permissions.update(teacher_override.get("permissions", {}))
+    user_override = access_overrides.find_one({
+        "subject_type": "user",
+        "subject_id": str(user["_id"]),
+    })
+    if user_override:
+        permissions.update(ACCESS_PERMISSION_PRESETS.get(user_override.get("template"), {}))
+        permissions.update(user_override.get("permissions", {}))
+    return permissions
+
+
+def user_has_permission(login_id, permission):
+    return get_user_permissions(login_id).get(permission, False)
+
+
+def permission_required(permission):
+    def decorate(handler):
+        @wraps(handler)
+        def guarded(login_id, *args, **kwargs):
+            if not user_has_permission(login_id, permission):
+                return jsonify({
+                    "code": "permission_denied",
+                    "message": f"You do not have permission to {permission}",
+                }), 403
+            return handler(login_id, *args, **kwargs)
+        return guarded
+    return decorate
 
 
 # --------------------------------------------------
@@ -351,6 +431,18 @@ def reset_password():
     })
 
 
+@app.route("/api/permissions", methods=["GET"])
+@token_required
+def get_current_user_permissions(login_id):
+    permissions = get_user_permissions(login_id)
+    if not permissions:
+        return jsonify({
+            "code": "account_unavailable",
+            "message": "User account unavailable",
+        }), 403
+    return jsonify({"permissions": permissions}), 200
+
+
 # --------------------------------------------------
 # CHATBOT FUNCTION
 # --------------------------------------------------
@@ -370,6 +462,7 @@ def chat_with_gpt(prompt):
 @app.route("/api/chat", methods=["POST"])
 @app.route("/chat", methods=["POST"])
 @token_required
+@permission_required("chat.use")
 def chat(login_id):
 
     data = request.get_json(silent=True) or {}
@@ -408,6 +501,7 @@ def chat(login_id):
 @app.route("/api/history", methods=["GET"])
 @app.route("/history", methods=["GET"])
 @token_required
+@permission_required("chat.history")
 def get_history(login_id):
 
     chats = list(
@@ -430,6 +524,7 @@ def get_history(login_id):
 
 @app.route("/api/materials", methods=["GET"])
 @token_required
+@permission_required("materials.view")
 def list_published_materials(login_id):
     if not users.find_one({"login_id": login_id}):
         return jsonify({"message": "User account unavailable"}), 403
@@ -466,6 +561,7 @@ def list_published_materials(login_id):
 
 @app.route("/api/materials/<material_id>", methods=["GET"])
 @token_required
+@permission_required("materials.view")
 def get_published_material(login_id, material_id):
     if not users.find_one({"login_id": login_id}):
         return jsonify({"message": "User account unavailable"}), 403
@@ -482,6 +578,7 @@ def get_published_material(login_id, material_id):
 
 @app.route("/api/materials/<material_id>/file", methods=["GET"])
 @token_required
+@permission_required("materials.view")
 def get_published_material_file(login_id, material_id):
     if not users.find_one({"login_id": login_id}):
         return jsonify({"message": "User account unavailable"}), 403
@@ -503,6 +600,59 @@ def get_published_material_file(login_id, material_id):
         as_attachment=False,
         download_name=material.get("file_name") or material["storage_key"],
     )
+
+
+@app.route("/api/teachers", methods=["GET"])
+@token_required
+@permission_required("teachers.view")
+def list_public_teachers(login_id):
+    if not users.find_one({"login_id": login_id}):
+        return jsonify({
+            "code": "account_unavailable",
+            "message": "User account unavailable",
+        }), 403
+    result = []
+    for teacher in teachers.find({"status": "active"}).sort("display_name", 1):
+        profile = {
+            key: value
+            for key, value in teacher.items()
+            if key not in {"email", "_id"}
+        }
+        profile["id"] = str(teacher["_id"])
+        for field in ("created_at", "updated_at"):
+            if isinstance(profile.get(field), datetime):
+                profile[field] = profile[field].isoformat()
+        result.append(profile)
+    return jsonify(result), 200
+
+
+@app.route("/api/teachers/<teacher_id>", methods=["GET"])
+@token_required
+@permission_required("teachers.view")
+def get_public_teacher(login_id, teacher_id):
+    if not users.find_one({"login_id": login_id}):
+        return jsonify({
+            "code": "account_unavailable",
+            "message": "User account unavailable",
+        }), 403
+    if not ObjectId.is_valid(teacher_id):
+        return jsonify({"message": "Invalid teacher ID"}), 400
+    teacher = teachers.find_one({
+        "_id": ObjectId(teacher_id),
+        "status": "active",
+    })
+    if not teacher:
+        return jsonify({"message": "Teacher not found"}), 404
+    profile = {
+        key: value
+        for key, value in teacher.items()
+        if key not in {"email", "_id"}
+    }
+    profile["id"] = str(teacher["_id"])
+    for field in ("created_at", "updated_at"):
+        if isinstance(profile.get(field), datetime):
+            profile[field] = profile[field].isoformat()
+    return jsonify(profile), 200
 
 
 # --------------------------------------------------

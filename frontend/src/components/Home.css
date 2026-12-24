@@ -18,3 +18,14 @@ main {
   flex: 1;
   padding: 20px;
 }
+
+.home-access-notice {
+  width: min(520px, 100%);
+  margin: 48px auto;
+  padding: 20px;
+  color: #52675a;
+  background: #fff;
+  border: 1px solid #dce8df;
+  border-radius: 12px;
+  text-align: center;
+}
